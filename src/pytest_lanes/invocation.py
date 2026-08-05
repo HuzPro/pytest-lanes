@@ -21,8 +21,7 @@ class _InvocationParams(Protocol):
 
 SELECTION_FLAGS = frozenset(
     {
-        "-k",
-        "-m",
+        "--lane",
         "--lf",
         "--ff",
         "--last-failed",
@@ -48,7 +47,7 @@ def is_positional_arg(arg: str) -> bool:
 
 def has_custom_selection(invocation_args_value: tuple[str, ...]) -> bool:
     return any(
-        arg in SELECTION_FLAGS or arg == "--lane" or arg.startswith(_SELECTION_PREFIXES)
+        arg in SELECTION_FLAGS or arg.startswith(_SELECTION_PREFIXES)
         for arg in invocation_args_value
     )
 
