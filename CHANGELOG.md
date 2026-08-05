@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.2 - 2026-08-06
+
+- **Cheaper to have installed.** The plugin no longer imports `rich` (or
+  its own balancing and suggestion modules) until something actually uses
+  them, cutting the import cost the plugin adds to every pytest run in the
+  environment.
+- **A lane that dies without reporting an outcome now fails the run.** The
+  summary shows the lane as failed, the exit code is non-zero, and the
+  aborted lane is excluded from recorded durations so later balanced
+  suggestions are not skewed by a partial measurement.
+- **`--lanes-suggest` marks the static fallback lane `tolerate_no_tests`.**
+  The generated `[pytest-lanes:other]` section can no longer fail a run by
+  collecting nothing; the balanced suggestion already behaved this way.
+- **Fixed: the missing-config error for `--lane` and `--lanes-explain` now
+  names `pyproject.toml`** among the files searched, matching the real
+  discovery order.
+- **Live display polish.** Rich table rebuilds are throttled, and the final
+  frame always shows every lane's outcome.
+- Internal: the pytest boundary is declared with typed structural
+  protocols, duplicated argv and display helpers are merged, and the
+  pass-through `LaneConsolePresenter` wrapper is gone; `build_lane_display`
+  returns the display strategy directly.
+
 ## 0.3.1 - 2026-07-28
 
 Documentation only, no code changes.
