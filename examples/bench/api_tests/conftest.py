@@ -1,7 +1,6 @@
 """Simulated per-process environment spin-up for this lane."""
 
 import pytest
-
 from _burn import burn
 
 

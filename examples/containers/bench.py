@@ -44,6 +44,7 @@ def _run_once(mode: dict) -> tuple[float, int, int]:
         encoding="utf-8",
         errors="replace",
         timeout=600,
+        check=False,
     )
     wall = time.perf_counter() - start
 
