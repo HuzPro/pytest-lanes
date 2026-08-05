@@ -1,3 +1,4 @@
+import io
 import re
 
 import pytest
@@ -230,6 +231,35 @@ def test_lane_display_prefers_rich_when_rich_is_available(
 
     assert isinstance(display, FakeRichDisplay)
     assert init_calls == [(reporter, False)]
+
+
+def test_rich_final_frame_shows_outcomes_reached_inside_the_throttle_window(
+    monkeypatch,
+) -> None:
+    if not lane_reporter.HAS_RICH:
+        pytest.skip("rich is not installed")
+    from rich.console import Console
+
+    now = {"value": 100.0}
+    reporter = LaneProgressReporter(clock=lambda: now["value"])
+    reporter.register_lanes(["other"])
+    buffer = io.StringIO()
+    monkeypatch.setattr(
+        lane_reporter, "new_console", lambda: Console(file=buffer, width=120)
+    )
+    display = lane_reporter.RichLaneDisplay(reporter)
+    display.start()
+    reporter.mark_started("other")
+    display.refresh()
+    now["value"] += 0.01
+    reporter.mark_finished("other", exit_code=0)
+    display.refresh()
+
+    display.stop()
+
+    final_frame = buffer.getvalue()
+    assert "PASS" in final_frame
+    assert "RUNNING" not in final_frame
 
 
 def test_rich_display_builds_bordered_table() -> None:

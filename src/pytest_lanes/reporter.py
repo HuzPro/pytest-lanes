@@ -528,8 +528,10 @@ class RichLaneDisplay:
         self._live.start()
 
     def stop(self) -> None:
-        if self._live is not None:
-            self._live.stop()
+        if self._live is None:
+            return
+        self._live.update(self._build_table())
+        self._live.stop()
 
     def _print_lane_rows(
         self, lane_results: list[LaneResult], max_lane_name_width: int
