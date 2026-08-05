@@ -15,7 +15,7 @@ from pytest_lanes.lanes import ClassifiableItem, lane_for_item, other_lane_ignor
 class MarkableItem(ClassifiableItem, Protocol):
     """A classifiable item that can also carry pytest markers."""
 
-    def add_marker(self, marker: object) -> None: ...
+    def add_marker(self, marker: pytest.MarkDecorator) -> None: ...
 
 
 def parse_lane_selection(value: str | None) -> tuple[str, ...]:
@@ -63,7 +63,7 @@ def apply_lane_filter(
     rootpath: Path,
     lane_config: LaneConfig,
     selected_lanes: tuple[str, ...],
-    marker_factory: Callable[[str], object],
+    marker_factory: Callable[[str], pytest.MarkDecorator],
 ) -> None:
     """Mark each item with its lane's marker and skip items outside the selection."""
     if selected_lanes:
