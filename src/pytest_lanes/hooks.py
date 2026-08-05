@@ -10,6 +10,7 @@ import pytest
 
 from pytest_lanes.adhoc import resolve_lane_config_or_none
 from pytest_lanes.config import LaneConfig
+from pytest_lanes.config_discovery import DISCOVERY_ORDER
 from pytest_lanes.constants import (
     CHILD_DURATIONS_OUT_ENV,
     XDIST_WORKER_ENV,
@@ -264,6 +265,14 @@ def _print_suggestion(rootpath: Path) -> int:
     return 0
 
 
+def _missing_lane_config_error(flag: str) -> pytest.UsageError:
+    known, last = ", ".join(DISCOVERY_ORDER[:-1]), DISCOVERY_ORDER[-1]
+    return pytest.UsageError(
+        f"{flag} was passed but no [pytest-lanes] configuration was found "
+        f"in {known}, or {last} at the rootdir."
+    )
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Load lane config and, for ``--lane=<name>`` runs, restrict collection."""
     global _lane_config, _rootpath
@@ -276,10 +285,7 @@ def pytest_configure(config: pytest.Config) -> None:
         return
 
     if _lane_config is None:
-        raise pytest.UsageError(
-            "--lane was passed but no [pytest-lanes] configuration was found "
-            "in pytest.ini, tox.ini, or setup.cfg at the rootdir."
-        )
+        raise _missing_lane_config_error("--lane")
 
     validate_lane_names(selected, _lane_config)
     positional, ignores = collection_args_for_lanes(selected, _lane_config)
@@ -326,10 +332,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         return
 
     if _lane_config is None or _rootpath is None:
-        raise pytest.UsageError(
-            "--lanes-explain was passed but no [pytest-lanes] configuration "
-            "was found in pytest.ini, tox.ini, or setup.cfg at the rootdir."
-        )
+        raise _missing_lane_config_error("--lanes-explain")
 
     entries = [
         (item.nodeid, explain_lane_for_item(item, _rootpath, _lane_config))

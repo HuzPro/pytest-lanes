@@ -42,7 +42,7 @@ class _FakeConfig:
         self._show_output = show_output
         self.invocation_params = type("InvocationParams", (), {"args": invocation_args})
 
-    def getoption(self, option_name: str) -> object:
+    def getoption(self, option_name: str, default: object = None) -> object:
         if option_name == "--lanes-full":
             return self._full
         if option_name == "--lane":
@@ -66,6 +66,22 @@ class _FakeConfig:
 
 def _without_child_env_var():
     return patch.dict(os.environ, {TEST_ORCHESTRATION_CHILD_ENV: ""}, clear=False)
+
+
+def test_missing_config_error_names_every_discovery_source() -> None:
+    config = _FakeConfig(rootpath=Path("C:/repo"), lane="db")
+
+    with (
+        patch.object(hooks, "_lane_config", hooks._lane_config),
+        patch.object(hooks, "_rootpath", hooks._rootpath),
+        patch.object(hooks, "_load_lane_config_for", return_value=None),
+        pytest.raises(pytest.UsageError) as excinfo,
+    ):
+        hooks.pytest_configure(config)
+
+    message = str(excinfo.value)
+    for source in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"):
+        assert source in message
 
 
 def test_targeted_path_returns_none_and_does_not_call_run_lane_commands() -> None:
