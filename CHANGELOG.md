@@ -104,8 +104,7 @@ its entry below ships here too.
   With a lane config that declares no fallback lane, `pytest . -k <expr>`
   (or `-m`, or targeted paths: anything that makes orchestration step
   aside) used to die with an INTERNALERROR `LookupError` as soon as plain
-  pytest collected a test no lane classifies (found running litestar,
-  whose `docs/examples/` tests live outside its lanes). Lane marking is
+  pytest collected a test no lane classifies. Lane marking is
   advisory when no `--lane` selection is active: unclassifiable items now
   run unmarked. Under an explicit `--lane=` selection the error stays
   loud; there it means classifiers and subprocess paths disagree.
@@ -115,7 +114,7 @@ its entry below ships here too.
   of the static directory scan: files pool across records (slowest
   measurement wins), pack greedily longest-first into up to
   `min(cpu_count, 8)` lanes at directory granularity (a directory heavy
-  enough to unbalance the run on its own , >1.3x the per-lane target, is
+  enough to unbalance the run on its own, >1.3x the per-lane target, is
   split at file level) and render as a paste-ready INI block with
   projected seconds per lane, marker declarations, and a `rest` catch-all
   lane (`classifier_fallback` + `subprocess_ignore_other_lanes` +
@@ -171,9 +170,9 @@ its entry below ships here too.
 
 - **Lane children no longer touch pytest's cache** (`-p no:cacheprovider`
   in every child argv). Concurrent children racing to create
-  `.pytest_cache` could break sibling collection with a transient
-  `pytest-cache-files-*` directory (observed on Windows CI), and parallel
-  cache writers clobbered `lastfailed` last-writer-wins anyway. Known
+  `.pytest_cache` could break sibling collection on Windows with a
+  transient `pytest-cache-files-*` directory, and parallel cache writers
+  clobbered `lastfailed` last-writer-wins anyway. Known
   trade-off: `pytest --lf` does not see failures from lane subprocesses.
 
 - **`--lanes-suggest`.** Statically analyzes an unconfigured suite:

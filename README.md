@@ -69,6 +69,7 @@ subprocess_paths = tests/integration
 marker = unit
 classifier_fallback = true
 subprocess_ignore_other_lanes = true
+tolerate_no_tests = true
 ```
 
 With no lane config the plugin is dormant, and `pytest -k foo`,

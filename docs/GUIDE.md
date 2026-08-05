@@ -254,6 +254,7 @@ subprocess_paths = tests/integration
 marker = unit
 classifier_fallback = true
 subprocess_ignore_other_lanes = true
+tolerate_no_tests = true
 ```
 
 If no lane configuration exists, the plugin is dormant and pytest behaves as
@@ -284,6 +285,7 @@ subprocess_env_set = { DATABASE_URL = "postgresql://localhost/test" }
 marker = "unit"
 classifier_fallback = true
 subprocess_ignore_other_lanes = true
+tolerate_no_tests = true
 ```
 
 Markers are validated against `[tool.pytest.ini_options].markers` in the
