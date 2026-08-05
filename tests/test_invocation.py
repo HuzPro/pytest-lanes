@@ -18,7 +18,18 @@ def test_split_lane_def_value_is_not_a_targeted_path() -> None:
 
 @pytest.mark.parametrize(
     "argument",
-    ["-k", "-m", "-kcheckout", "-mslow", "--lane", "--lane=db", "--lf", "--ff"],
+    [
+        "-k",
+        "-m",
+        "-kcheckout",
+        "-mslow",
+        "--lane",
+        "--lane=db",
+        "--lf",
+        "--ff",
+        "--last-failed",
+        "--failed-first",
+    ],
 )
 def test_selection_arguments_are_a_custom_selection(argument: str) -> None:
     assert has_custom_selection((".", argument)) is True
@@ -26,7 +37,14 @@ def test_selection_arguments_are_a_custom_selection(argument: str) -> None:
 
 @pytest.mark.parametrize(
     "argument",
-    ["--lanes-full", "--lanes-auto", "--lanes-suggest", "--lanes-no-shard"],
+    [
+        "--lanes-full",
+        "--lanes-auto",
+        "--lanes-suggest",
+        "--lanes-no-shard",
+        "--lane-def",
+        "--lane-def=db=tests/db",
+    ],
 )
 def test_lanes_own_flags_are_not_a_custom_selection(argument: str) -> None:
     assert has_custom_selection((".", argument)) is False
