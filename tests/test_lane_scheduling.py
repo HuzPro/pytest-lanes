@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from pytest_lanes import executor
+from pytest_lanes.durations import InMemoryDurationStore
 from pytest_lanes.lanes import LaneCommand
 from pytest_lanes.reporter import LaneProgressReporter
 from pytest_lanes.scheduler import (
@@ -197,6 +199,30 @@ def test_a_lane_that_never_reported_is_summarised_as_failed() -> None:
     assert outcomes["db"] == 0
     assert outcomes["stuck"] != 0
     assert "FAIL" in reporter.build_summary(wall_seconds=1.0)
+
+
+def test_an_unreported_lane_is_not_recorded_in_the_duration_store(
+    tmp_path: Path,
+) -> None:
+    now = {"value": 0.0}
+    reporter = LaneProgressReporter(clock=lambda: now["value"])
+    reporter.register_lanes(["db", "stuck"])
+    reporter.mark_started("db")
+    reporter.mark_started("stuck")
+    now["value"] = 5.0
+    reporter.mark_finished("db", exit_code=0)
+    runs = [executor._LaneRun(name="db", process=_FakeProcess(0), exit_code=0)]
+    unreported = executor._mark_unreported_lanes(
+        reporter, runs, _commands("db", "stuck")
+    )
+    store = InMemoryDurationStore()
+
+    executor._record_run_durations(
+        reporter, store, tmp_path, unreported_lanes=unreported
+    )
+
+    assert "db" in store.recorded_lane_records()
+    assert "stuck" not in store.recorded_lane_records()
 
 
 def test_intolerant_lane_keeps_no_tests_collected_as_a_failure() -> None:

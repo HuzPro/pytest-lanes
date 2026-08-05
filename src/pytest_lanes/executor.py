@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -103,7 +104,7 @@ def run_lane_commands(
             reader.join(timeout=0.2)
         context.presenter.stop()
 
-    _mark_unreported_lanes(reporter, runs, commands)
+    unreported_lanes = _mark_unreported_lanes(reporter, runs, commands)
     _print_lane_outputs(reporter, show_lane_output)
 
     aggregate_lane_reports(report_plan, [command.name for command in commands])
@@ -112,7 +113,11 @@ def run_lane_commands(
     context.presenter.print_summary(reporter, wall_seconds=wall_seconds)
 
     _record_run_durations(
-        reporter, store, context.durations_dir, shard_parents=shard_parents
+        reporter,
+        store,
+        context.durations_dir,
+        shard_parents=shard_parents,
+        unreported_lanes=unreported_lanes,
     )
     # Deleting a large coverage/html staging tree must not delay the summary.
     shutil.rmtree(reports_dir, ignore_errors=True)
@@ -136,12 +141,15 @@ def _mark_unreported_lanes(
     reporter: LaneProgressReporter,
     runs: Sequence[_LaneRun],
     commands: Sequence[LaneCommand],
-) -> None:
+) -> set[str]:
     """Tell the reporter about lanes that never reported, so the summary agrees."""
     reported = {run.name for run in runs if run.exit_code is not None}
-    for command in commands:
-        if command.name not in reported:
-            reporter.mark_unreported(command.name, UNFINISHED_LANE_EXIT_CODE)
+    unreported = {
+        command.name for command in commands if command.name not in reported
+    }
+    for lane_name in unreported:
+        reporter.mark_unreported(lane_name, UNFINISHED_LANE_EXIT_CODE)
+    return unreported
 
 
 def _record_run_durations(
@@ -149,12 +157,15 @@ def _record_run_durations(
     store: DurationStore,
     durations_dir: Path,
     shard_parents: Mapping[str, str] | None = None,
+    unreported_lanes: AbstractSet[str] = frozenset(),
 ) -> None:
     parents = dict(shard_parents or {})
     finished: dict[str, LaneRecord] = {}
     shard_measurements: dict[str, list[LaneRecord]] = {}
 
     for result in reporter.lane_results():
+        if result["name"] in unreported_lanes:
+            continue
         if result["duration"] <= 0:
             continue
         measured = lane_record_from_file(durations_dir / f"{result['name']}.json")
