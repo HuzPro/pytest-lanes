@@ -144,19 +144,11 @@ def build_lane_commands(
 
     commands: list[LaneCommand] = []
     for spec in lane_specs:
-        # Concurrent children racing on .pytest_cache break collection and clobber lastfailed.
-        args: list[str] = [*passthrough_args, "--color=no", "-p", "no:cacheprovider"]
+        args = lane_base_args(passthrough_args)
         if spec.lane_numprocesses is not None:
             # loadfile keeps each file on one worker, preserving in-file ordering.
             args.extend(["-n", str(spec.lane_numprocesses), "--dist", "loadfile"])
-        args.extend(spec.subprocess_paths)
-        args.extend(spec.subprocess_nodeids)
-        for ignore_path in spec.subprocess_ignore:
-            args.append(f"--ignore={ignore_path}")
-
-        if spec.subprocess_ignore_other_lanes:
-            for other_path in other_lane_ignores(spec, lane_config):
-                args.append(f"--ignore={other_path}")
+        args.extend(lane_selection_args(spec, lane_config))
 
         commands.append(
             LaneCommand(
@@ -168,6 +160,27 @@ def build_lane_commands(
         )
 
     return commands
+
+
+def lane_base_args(passthrough_args: tuple[str, ...]) -> list[str]:
+    # Concurrent children racing on .pytest_cache break collection and clobber lastfailed.
+    return [*passthrough_args, "--color=no", "-p", "no:cacheprovider"]
+
+
+def lane_selection_args(
+    spec: LaneSpec,
+    lane_config: LaneConfig,
+    extra_ignores: tuple[str, ...] = (),
+) -> list[str]:
+    """The argv tail selecting exactly this lane's tests."""
+    args = [*spec.subprocess_paths, *spec.subprocess_nodeids]
+    args.extend(f"--ignore={path}" for path in extra_ignores)
+    args.extend(f"--ignore={path}" for path in spec.subprocess_ignore)
+    if spec.subprocess_ignore_other_lanes:
+        args.extend(
+            f"--ignore={path}" for path in other_lane_ignores(spec, lane_config)
+        )
+    return args
 
 
 def other_lane_ignores(excluded_spec: LaneSpec, lane_config: LaneConfig) -> list[str]:

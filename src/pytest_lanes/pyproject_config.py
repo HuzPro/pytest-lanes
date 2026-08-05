@@ -16,6 +16,7 @@ from pytest_lanes.config import (
     LaneConfig,
     LaneConfigError,
     LaneSpec,
+    marker_name,
     parse_divisible_value,
     validate_ignore_other_lanes_uniqueness,
     validate_positive_lane_numprocesses,
@@ -248,8 +249,7 @@ def _reject_undeclared_lane_tables(
 def _declared_markers(document: dict[str, Any]) -> set[str]:
     declared: set[str] = set()
     for entry in _marker_entries(document):
-        # pytest marker syntax is "name: description"; allow no description too.
-        name = entry.split(":", 1)[0].strip()
+        name = marker_name(entry)
         if name:
             declared.add(name)
     return declared

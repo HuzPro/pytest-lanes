@@ -134,6 +134,11 @@ def _parse_max_workers(parser: configparser.ConfigParser) -> int | None:
         ) from error
 
 
+def marker_name(entry: str) -> str:
+    """The name half of pytest's ``name: description`` marker syntax."""
+    return entry.split(":", 1)[0].strip()
+
+
 def _parse_declared_markers(parser: configparser.ConfigParser) -> set[str]:
     # setup.cfg uses [tool:pytest]; pytest.ini and tox.ini use [pytest].
     markers_text = ""
@@ -143,11 +148,7 @@ def _parse_declared_markers(parser: configparser.ConfigParser) -> set[str]:
             break
     declared: set[str] = set()
     for line in markers_text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        # pytest marker syntax is "name: description"; allow no description too.
-        name = stripped.split(":", 1)[0].strip()
+        name = marker_name(line)
         if name:
             declared.add(name)
     return declared

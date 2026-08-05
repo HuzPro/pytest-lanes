@@ -16,7 +16,12 @@ from pytest_lanes.durations import (
     total_seconds,
     write_json_file,
 )
-from pytest_lanes.lanes import LaneCommand, build_lane_commands, other_lane_ignores
+from pytest_lanes.lanes import (
+    LaneCommand,
+    build_lane_commands,
+    lane_base_args,
+    lane_selection_args,
+)
 
 SHARD_REBALANCE_IMBALANCE_RATIO = 0.20
 _SHARD_PLAN_FILENAME = "shard_plan.json"
@@ -255,7 +260,7 @@ def _shard_commands(
     passthrough_args: tuple[str, ...],
     first_shard_files: tuple[str, ...],
 ) -> tuple[LaneCommand, LaneCommand]:
-    base = [*passthrough_args, "--color=no", "-p", "no:cacheprovider"]
+    base = lane_base_args(passthrough_args)
 
     first = LaneCommand(
         name=f"{spec.name}~1of2",
@@ -263,17 +268,13 @@ def _shard_commands(
         env_set=spec.subprocess_env_set,
     )
 
-    second_args = [*base, *spec.subprocess_paths, *spec.subprocess_nodeids]
-    second_args.extend(f"--ignore={path}" for path in first_shard_files)
-    second_args.extend(f"--ignore={path}" for path in spec.subprocess_ignore)
-    if spec.subprocess_ignore_other_lanes:
-        second_args.extend(
-            f"--ignore={path}" for path in other_lane_ignores(spec, lane_config)
-        )
     # Shard 2 ignore-lists shard 1's files, so files added since recording still run.
     second = LaneCommand(
         name=f"{spec.name}~2of2",
-        args=tuple(second_args),
+        args=(
+            *base,
+            *lane_selection_args(spec, lane_config, extra_ignores=first_shard_files),
+        ),
         env_set=spec.subprocess_env_set,
         tolerate_no_tests=True,
     )
