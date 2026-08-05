@@ -54,6 +54,17 @@ def test_scan_captures_infrastructure_imports_and_scoped_fixtures(
     assert by_name["unit_tests"].scoped_fixtures == ()
 
 
+def test_static_suggestion_is_ascii_for_legacy_windows_consoles(
+    tmp_path: Path,
+) -> None:
+    _write_test_file(tmp_path / "api_tests")
+    _write_test_file(tmp_path / "db_tests")
+
+    suggestion = format_lane_suggestion(scan_project(tmp_path))
+
+    assert suggestion.isascii()
+
+
 def test_suggestion_orders_infrastructure_heavy_lanes_first(tmp_path: Path) -> None:
     _write_test_file(tmp_path / "api_tests")
     _write_test_file(tmp_path / "db_tests")

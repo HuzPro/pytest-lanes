@@ -279,7 +279,13 @@ def test_header_says_where_the_numbers_came_from_and_what_a_lane_costs() -> None
     assert "62.3s across 3 files" in suggestion
     assert "startup" in suggestion
     assert "--lanes-explain" in suggestion
-    # Windows consoles with legacy code pages mangle non-ASCII output.
+
+
+def test_balanced_suggestion_is_ascii_for_legacy_windows_consoles() -> None:
+    # Arrange / Act
+    suggestion = format_balanced_suggestion(_two_balanced_lanes())
+
+    # Assert
     assert suggestion.isascii()
 
 

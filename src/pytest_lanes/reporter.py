@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from rich.live import Live
     from rich.table import Table
 
-# Imported lazily: rich is over half this plugin's import cost, paid by every pytest run.
 HAS_RICH = importlib.util.find_spec("rich") is not None
 
 

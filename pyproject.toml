@@ -39,7 +39,6 @@ classifiers = [
 ]
 dependencies = [
     "pytest>=7.4",
-    # tomllib landed in the 3.11 stdlib; 3.10 reads pyproject lane config via tomli.
     "tomli>=1.1.0; python_version < '3.11'",
 ]
 

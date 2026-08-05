@@ -31,7 +31,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      # A mistyped tag must never publish a different version than it names.
       - name: Verify tag matches package version
         run: |
           tag="${GITHUB_REF#refs/tags/}"
