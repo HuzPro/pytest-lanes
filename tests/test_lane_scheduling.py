@@ -182,8 +182,7 @@ def test_run_exit_code_is_zero_when_no_lanes_were_planned() -> None:
     assert executor._run_exit_code([], expected_lane_count=0) == 0
 
 
-def test_a_lane_that_never_reported_is_summarised_as_failed() -> None:
-    # The exit code and the summary must not disagree about the same lane.
+def test_summary_and_exit_code_agree_that_an_unreported_lane_failed() -> None:
     reporter = LaneProgressReporter(clock=lambda: 0.0)
     reporter.register_lanes(["db", "stuck"])
     reporter.mark_started("db")

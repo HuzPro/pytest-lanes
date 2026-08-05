@@ -43,7 +43,6 @@ from pytest_lanes.sharding import (
 )
 
 ENV_OVERRIDE_ATTR = "_pytest_lanes_env_overrides"
-# Past this cap, per-lane fixed costs eat the marginal parallelism.
 MAX_SUGGESTED_LANES = 8
 
 _lane_config: LaneConfig | None = None
@@ -191,7 +190,6 @@ def pytest_cmdline_main(config: pytest.Config) -> int | None:
     )
     rootpath = _rootpath_of(config)
     duration_store = duration_store_for_rootdir(rootpath)
-    # -s is a request to see output now; honour it like the explicit flag.
     show_lane_output = bool(
         config.getoption("--lanes-show-output")
     ) or wants_live_lane_output(args)
@@ -249,7 +247,6 @@ def _print_suggestion(rootpath: Path) -> int:
         records, lane_count=min(detected_cpu_count(), MAX_SUGGESTED_LANES)
     )
     if balanced:
-        # With recorded durations, propose a partition that finishes evenly.
         print(format_balanced_suggestion(balanced))
         return 0
 

@@ -1,5 +1,7 @@
 import io
 import re
+import subprocess
+import sys
 
 import pytest
 
@@ -127,6 +129,16 @@ def test_live_rows_include_progress_from_pytest_percentage() -> None:
 
     row = reporter.live_rows()[0]
     assert row.progress_percent == 37
+
+
+def test_importing_the_reporter_leaves_rich_unimported() -> None:
+    probe = "import sys, pytest_lanes.reporter; sys.exit('rich' in sys.modules)"
+
+    result = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, check=False, timeout=60
+    )
+
+    assert result.returncode == 0
 
 
 def test_lane_display_suppresses_lane_stream_output_by_default(capsys) -> None:
