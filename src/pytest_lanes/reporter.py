@@ -440,13 +440,17 @@ class LanePresenterDisplay(Protocol):
 
     def stop(self) -> None: ...
 
-    def print_summary(
-        self, reporter: LaneProgressReporter, wall_seconds: float
-    ) -> None: ...
+    def print_summary(self, wall_seconds: float) -> None: ...
 
     def emit_lane_line(self, lane_name: str, line: str) -> None: ...
 
     def refresh(self) -> None: ...
+
+
+def _emit_lane_line(sink: Callable[[str], None], lane_name: str, line: str) -> None:
+    stripped = line.rstrip("\n")
+    if stripped:
+        sink(f"[{lane_name}] {stripped}")
 
 
 class PlainLaneDisplay:
@@ -466,25 +470,12 @@ class PlainLaneDisplay:
     def stop(self) -> None:
         return
 
-    def print_summary(
-        self, reporter: LaneProgressReporter, wall_seconds: float
-    ) -> None:
-        lane_results = reporter.lane_results()
-        summary_text = format_orchestration_summary(
-            lane_results=lane_results,
-            wall_seconds=wall_seconds,
-        )
-        print(summary_text)
+    def print_summary(self, wall_seconds: float) -> None:
+        print(self._reporter.build_summary(wall_seconds))
 
     def emit_lane_line(self, lane_name: str, line: str) -> None:
-        if not self._show_lane_stream:
-            return
-
-        stripped = line.rstrip("\n")
-        if not stripped:
-            return
-
-        print(f"[{lane_name}] {stripped}")
+        if self._show_lane_stream:
+            _emit_lane_line(print, lane_name, line)
 
     def refresh(self) -> None:
         now = self._clock()
@@ -583,10 +574,8 @@ class RichLaneDisplay:
             f" [dim]|[/] {_styled_count(total_skipped, 'yellow', 'white')} skipped"
         )
 
-    def print_summary(
-        self, reporter: LaneProgressReporter, wall_seconds: float
-    ) -> None:
-        lane_results = reporter.lane_results()
+    def print_summary(self, wall_seconds: float) -> None:
+        lane_results = self._reporter.lane_results()
         metrics = _compute_summary_metrics(lane_results, wall_seconds)
 
         self._console.print("")
@@ -603,16 +592,8 @@ class RichLaneDisplay:
     def emit_lane_line(self, lane_name: str, line: str) -> None:
         if not self._show_lane_stream:
             return
-
-        stripped = line.rstrip("\n")
-        if not stripped:
-            return
-
-        if self._live is not None:
-            self._live.console.print(f"[{lane_name}] {stripped}")
-            return
-
-        print(f"[{lane_name}] {stripped}")
+        sink = print if self._live is None else self._live.console.print
+        _emit_lane_line(sink, lane_name, line)
 
     def refresh(self) -> None:
         if self._live is None:

@@ -159,9 +159,7 @@ def test_lane_display_falls_back_to_plain_when_rich_is_unavailable(
         def stop(self) -> None:
             return
 
-        def print_summary(
-            self, summary_reporter: LaneProgressReporter, wall_seconds: float
-        ) -> None:
+        def print_summary(self, wall_seconds: float) -> None:
             return
 
         def emit_lane_line(self, lane_name: str, line: str) -> None:
@@ -206,9 +204,7 @@ def test_lane_display_prefers_rich_when_rich_is_available(
         def stop(self) -> None:
             return
 
-        def print_summary(
-            self, summary_reporter: LaneProgressReporter, wall_seconds: float
-        ) -> None:
+        def print_summary(self, wall_seconds: float) -> None:
             return
 
         def emit_lane_line(self, lane_name: str, line: str) -> None:
@@ -425,7 +421,7 @@ def test_rich_display_print_summary_adds_blank_line_before_title(monkeypatch) ->
     monkeypatch.setattr(lane_reporter, "new_console", FakeConsole)
 
     display = lane_reporter.RichLaneDisplay(reporter)
-    display.print_summary(reporter, wall_seconds=1.0)
+    display.print_summary(wall_seconds=1.0)
 
     assert printed[0] == ""
     assert printed[1] == f"[bold cyan]{SUMMARY_TITLE}[/]"
@@ -463,7 +459,7 @@ def test_rich_summary_prints_reproduce_hint_for_failed_lane(monkeypatch) -> None
     monkeypatch.setattr(lane_reporter, "new_console", FakeConsole)
 
     display = lane_reporter.RichLaneDisplay(reporter)
-    display.print_summary(reporter, wall_seconds=1.0)
+    display.print_summary(wall_seconds=1.0)
 
     assert any("reproduce:" in line and "--lane=postgres" in line for line in printed)
 

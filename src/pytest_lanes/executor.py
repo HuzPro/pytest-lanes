@@ -110,7 +110,7 @@ def run_lane_commands(
     aggregate_lane_reports(report_plan, [command.name for command in commands])
 
     wall_seconds = time.perf_counter() - start_wall
-    context.presenter.print_summary(reporter, wall_seconds=wall_seconds)
+    context.presenter.print_summary(wall_seconds=wall_seconds)
 
     _record_run_durations(
         reporter,
@@ -144,9 +144,7 @@ def _mark_unreported_lanes(
 ) -> set[str]:
     """Tell the reporter about lanes that never reported, so the summary agrees."""
     reported = {run.name for run in runs if run.exit_code is not None}
-    unreported = {
-        command.name for command in commands if command.name not in reported
-    }
+    unreported = {command.name for command in commands if command.name not in reported}
     for lane_name in unreported:
         reporter.mark_unreported(lane_name, UNFINISHED_LANE_EXIT_CODE)
     return unreported
