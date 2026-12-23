@@ -95,7 +95,15 @@ def test_child_environment_variable_disables_orchestration() -> None:
 
 @pytest.mark.parametrize(
     "parsed_option",
-    ["lf", "failedfirst", "newfirst", "stepwise", "stepwise_skip"],
+    [
+        "lf",
+        "failedfirst",
+        "newfirst",
+        "stepwise",
+        "stepwise_skip",
+        "cacheclear",
+        "cacheshow",
+    ],
 )
 def test_options_that_need_the_cache_step_aside_wherever_they_were_set(
     parsed_option: str,
