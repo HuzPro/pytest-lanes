@@ -25,6 +25,8 @@ def test_only_a_named_path_beyond_the_rootdir_is_a_targeted_run() -> None:
         "-m",
         "-kcheckout",
         "-mslow",
+        "-vk",
+        "-xvm",
         "--lane",
         "--lane=db",
         "--lf",
@@ -60,3 +62,11 @@ def test_passthrough_strips_lane_def_pairs_and_inline_forms() -> None:
 
 def test_passthrough_strips_the_lanes_auto_flag() -> None:
     assert passthrough_args_for_lanes((".", "--lanes-auto", "-q")) == ("-q",)
+
+
+@pytest.mark.parametrize("argument", ["-vs", "-rs", "-rk", "-pno:cacheprovider"])
+def test_a_short_cluster_without_a_selection_flag_is_not_a_custom_selection(
+    argument: str,
+) -> None:
+    # In -rk the k is -r's value; in -pno:... the m-free cluster is a plugin name.
+    assert has_custom_selection((".", argument)) is False

@@ -484,3 +484,12 @@ def test_a_lane_printing_bytes_the_console_cannot_decode_still_finishes(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Lane Test Summary" in result.stdout
+
+
+def test_disabling_the_capture_plugin_does_not_crash_the_run(tmp_path: Path) -> None:
+    _write_demo_project(tmp_path)
+
+    result = _run_pytest_in(tmp_path, extra_args=("-p", "no:capture"))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lane Test Summary" in result.stdout

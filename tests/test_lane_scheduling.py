@@ -303,3 +303,71 @@ def test_interrupting_the_run_stops_every_lane_still_running(monkeypatch) -> Non
         executor.run_lane_commands(_commands("db"), max_workers=1)
 
     assert process.terminated
+
+
+def test_a_sharded_lane_with_an_unreported_shard_keeps_its_previous_record(
+    tmp_path: Path,
+) -> None:
+    # One shard's files alone would overwrite the whole lane's timings.
+    reporter = LaneProgressReporter(clock=lambda: 0.0)
+    reporter.register_lanes(["db~1of2", "db~2of2"])
+    reporter.mark_started("db~1of2")
+    reporter.mark_started("db~2of2")
+    reporter._lanes["db~1of2"].duration = 3.0
+    reporter._lanes["db~2of2"].duration = 3.0
+    (tmp_path / "db~1of2.json").write_text(
+        '{"total": 3.0, "files": {"tests/db/test_a.py": 2.0}}', encoding="utf-8"
+    )
+    store = InMemoryDurationStore()
+
+    executor._record_run_durations(
+        reporter,
+        store,
+        tmp_path,
+        shard_parents={"db~1of2": "db", "db~2of2": "db"},
+        unreported_lanes={"db~2of2"},
+    )
+
+    assert "db" not in store.recorded_lane_records()
+
+
+def test_lanes_that_ignore_terminate_share_one_grace_period_and_are_reaped(
+    monkeypatch,
+) -> None:
+    clock = {"now": 0.0}
+    monkeypatch.setattr(executor.time, "monotonic", lambda: clock["now"])
+
+    class _Stubborn:
+        def __init__(self) -> None:
+            self.wait_timeouts: list[float | None] = []
+            self.killed = False
+
+        def poll(self) -> int | None:
+            return None
+
+        def terminate(self) -> None:
+            pass
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.wait_timeouts.append(timeout)
+            if not self.killed:
+                clock["now"] += timeout or 0.0
+                raise executor.subprocess.TimeoutExpired("pytest", timeout)
+            return -9
+
+        def kill(self) -> None:
+            self.killed = True
+
+    processes = [_Stubborn(), _Stubborn()]
+    runs = [
+        executor._LaneRun(name=f"lane{index}", process=process)
+        for index, process in enumerate(processes)
+    ]
+
+    executor._stop_running_lanes(runs)
+
+    first, second = processes
+    assert first.wait_timeouts[0] == executor._LANE_STOP_GRACE_SECONDS
+    assert second.wait_timeouts[0] == 0.0
+    assert all(process.killed for process in processes)
+    assert all(len(process.wait_timeouts) == 2 for process in processes)

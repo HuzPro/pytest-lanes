@@ -190,9 +190,10 @@ def pytest_cmdline_main(config: pytest.Config) -> int | None:
     rootpath = _rootpath_of(config)
     duration_store = duration_store_for_rootdir(rootpath)
     # pytest folds -s, -vs and --capture no into capture="no"; -rs stays "fd".
+    # With -p no:capture there is no option, and nothing is captured either.
     show_lane_output = (
         bool(config.getoption("--lanes-show-output"))
-        or config.getoption("capture") == "no"
+        or config.getoption("capture", default="no") == "no"
     )
 
     if config.getoption("--lanes-no-shard"):

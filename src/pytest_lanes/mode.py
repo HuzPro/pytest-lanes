@@ -32,11 +32,26 @@ def _positional_args(config: LaneModeConfig) -> tuple[str, ...]:
     return tuple(positional) if isinstance(positional, (list, tuple)) else ()
 
 
+# Lane children run without the cache plugin, so these options would crash every lane.
+# Read from pytest's parse so ini addopts and PYTEST_ADDOPTS count too.
+_CACHE_DEPENDENT_OPTIONS = (
+    "lf",
+    "failedfirst",
+    "newfirst",
+    "stepwise",
+    "stepwise_skip",
+)
+
+
 def orchestration_mode(config: LaneModeConfig) -> str | None:
     if is_lane_child():
         return None
 
     if has_custom_selection(invocation_args(config)):
+        return None
+    if any(
+        _option_enabled(config, name) for name in (*_CACHE_DEPENDENT_OPTIONS, "--lane")
+    ):
         return None
     # Read pytest's parse, not raw argv: in "--tb short" the word "short" is no path.
     if has_targeted_paths(_positional_args(config)):

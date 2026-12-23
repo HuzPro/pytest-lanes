@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -29,6 +31,10 @@ SELECTION_FLAGS = frozenset(
 )
 
 _SELECTION_PREFIXES = ("-k", "-m", "--lane=")
+_SHORT_OPTION_CLUSTER = re.compile(r"-[A-Za-z]{2,}")
+_SELECTING_SHORT_OPTIONS = frozenset("km")
+# Short options whose value is the rest of the cluster, as in -rs or -pno:warnings.
+_VALUE_TAKING_SHORT_OPTIONS = frozenset("cnoprW")
 
 
 def invocation_args(config: SupportsInvocationParams) -> tuple[str, ...]:
@@ -37,14 +43,28 @@ def invocation_args(config: SupportsInvocationParams) -> tuple[str, ...]:
 
 def has_custom_selection(invocation_args_value: tuple[str, ...]) -> bool:
     return any(
-        arg in SELECTION_FLAGS or arg.startswith(_SELECTION_PREFIXES)
+        arg in SELECTION_FLAGS
+        or arg.startswith(_SELECTION_PREFIXES)
+        or _cluster_selects(arg)
         for arg in invocation_args_value
     )
 
 
+def _cluster_selects(arg: str) -> bool:
+    """Whether a cluster like -vk carries -k or -m before any value starts."""
+    if not _SHORT_OPTION_CLUSTER.fullmatch(arg):
+        return False
+    for flag in arg[1:]:
+        if flag in _SELECTING_SHORT_OPTIONS:
+            return True
+        if flag in _VALUE_TAKING_SHORT_OPTIONS:
+            return False
+    return False
+
+
 def has_targeted_paths(positional_args: Sequence[str]) -> bool:
     """Whether pytest's parsed positional arguments name anything but the rootdir."""
-    return any(arg != "." for arg in positional_args)
+    return any(os.path.normpath(arg) != "." for arg in positional_args)
 
 
 def passthrough_args_for_lanes(
