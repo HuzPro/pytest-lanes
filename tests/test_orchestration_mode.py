@@ -87,3 +87,19 @@ def test_child_environment_variable_disables_orchestration() -> None:
 
     with patch.dict(os.environ, {TEST_ORCHESTRATION_CHILD_ENV: "1"}, clear=False):
         assert orchestration_mode(config) is None
+
+
+def test_option_value_words_are_not_mistaken_for_a_targeted_path() -> None:
+    # pytest parsed "short" as --tb's value, so it is not among the positionals.
+    config = _FakeConfig(invocation_args=("--tb", "short"), positional=())
+
+    with _without_child_env_var():
+        assert orchestration_mode(config) == "standard"
+
+
+def test_a_path_supplied_by_ini_addopts_does_not_count_as_a_targeted_run() -> None:
+    # addopts = tests puts "tests" in the parse but the user typed nothing.
+    config = _FakeConfig(invocation_args=(), positional=("tests",))
+
+    with _without_child_env_var():
+        assert orchestration_mode(config) == "standard"
