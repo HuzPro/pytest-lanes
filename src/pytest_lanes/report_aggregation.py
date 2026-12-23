@@ -29,6 +29,8 @@ _NO_REPORT_SPEC = ""
 _SUPPRESS_CHILD_REPORTS = "--cov-report="
 _COVERAGE_MODULE = "coverage"
 _COMBINE_COMMAND = "combine"
+# pytest-cov reports with ignore_errors=True; a code object with no source file must not sink the report.
+_IGNORE_ERRORS_FLAG = "--ignore-errors"
 
 
 @dataclass(frozen=True)
@@ -114,7 +116,7 @@ def _combine_coverage(plan: LaneReportPlan) -> None:
                 "for lane runs; the combined data file was still written."
             )
             continue
-        _run_coverage(command)
+        _run_coverage((*command, _IGNORE_ERRORS_FLAG))
 
 
 def _run_coverage(arguments: tuple[str, ...]) -> bool:
@@ -125,9 +127,13 @@ def _run_coverage(arguments: tuple[str, ...]) -> bool:
         check=False,
     )
     if completed.returncode != 0:
+        # coverage prints most of its errors to stdout.
+        reason = " ".join(
+            part.strip() for part in (completed.stdout, completed.stderr) if part
+        )
         print(
             f"pytest-lanes: coverage {arguments[0]} failed "
-            f"({completed.returncode}): {(completed.stderr or '').strip()}"
+            f"({completed.returncode}): {reason}"
         )
         return False
     if completed.stdout:

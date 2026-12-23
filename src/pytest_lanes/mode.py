@@ -27,14 +27,19 @@ def _option_enabled(config: LaneModeConfig, option_name: str) -> bool:
         return False
 
 
+def _positional_args(config: LaneModeConfig) -> tuple[str, ...]:
+    positional = config.getoption("file_or_dir")
+    return tuple(positional) if isinstance(positional, (list, tuple)) else ()
+
+
 def orchestration_mode(config: LaneModeConfig) -> str | None:
     if is_lane_child():
         return None
 
-    invocation_args_value = invocation_args(config)
-    if has_custom_selection(invocation_args_value):
+    if has_custom_selection(invocation_args(config)):
         return None
-    if has_targeted_paths(invocation_args_value):
+    # Read pytest's parse, not raw argv: in "--tb short" the word "short" is no path.
+    if has_targeted_paths(_positional_args(config)):
         return None
 
     if _option_enabled(config, "--lanes-explain"):

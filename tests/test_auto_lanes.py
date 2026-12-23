@@ -91,3 +91,19 @@ def test_lane_order_sorts_directory_names_the_same_way_on_every_platform(
 
     assert config is not None
     assert config.subprocess_order_standard == ("B_tests", "a_tests")
+
+
+def test_test_files_inside_node_modules_or_build_output_do_not_make_a_lane(
+    tmp_path: Path,
+) -> None:
+    # pytest never collects these by default, so a lane built from them runs nothing.
+    _write_test_file(tmp_path / "db_tests")
+    _write_test_file(tmp_path / "unit_tests")
+    _write_test_file(tmp_path / "frontend" / "node_modules" / "pkg")
+    _write_test_file(tmp_path / "tools" / "build" / "lib")
+    _write_test_file(tmp_path / "scripts" / ".venv" / "lib")
+
+    config = auto_lane_config_or_none(tmp_path)
+
+    assert config is not None
+    assert config.subprocess_order_standard == ("db_tests", "unit_tests")

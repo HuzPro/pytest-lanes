@@ -29,8 +29,12 @@ class _FakeConfig:
         suggest: bool = False,
         no_shard: bool = False,
         show_output: bool = False,
+        positional: tuple[str, ...] = (),
+        capture: str = "fd",
     ) -> None:
         self.rootpath = rootpath
+        self._positional = list(positional)
+        self._capture = capture
         self._full = full
         self._lane = lane
         self._max_workers = max_workers
@@ -61,6 +65,10 @@ class _FakeConfig:
             return self._no_shard
         if option_name == "--lanes-show-output":
             return self._show_output
+        if option_name == "file_or_dir":
+            return self._positional
+        if option_name == "capture":
+            return self._capture
         return False
 
 
@@ -88,6 +96,7 @@ def test_targeted_path_returns_none_and_does_not_call_run_lane_commands() -> Non
     config = _FakeConfig(
         rootpath=Path("C:/repo"),
         invocation_args=("tests/something.py",),
+        positional=("tests/something.py",),
     )
 
     with (
@@ -104,7 +113,9 @@ def test_targeted_path_returns_none_and_does_not_call_run_lane_commands() -> Non
 
 def test_disabling_capture_streams_lane_output_live() -> None:
     # Given `pytest . -s`: stream children instead of folding output.
-    config = _FakeConfig(rootpath=Path("C:/repo"), invocation_args=(".", "-s"))
+    config = _FakeConfig(
+        rootpath=Path("C:/repo"), invocation_args=(".", "-s"), capture="no"
+    )
 
     with (
         _without_child_env_var(),

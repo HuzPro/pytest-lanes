@@ -72,7 +72,7 @@ def _run_pytest_in(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=300,
+        timeout=120,
         check=False,
     )
 
@@ -424,3 +424,63 @@ def test_lanes_auto_orchestrates_by_directory_layout(tmp_path: Path) -> None:
     assert "io_tests" in result.stdout
     assert "unit_tests" in result.stdout
     assert "FAIL" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "extra_args",
+    [("--tb", "short"), ("-p", "no:warnings"), ("--lanes-max-workers", "1")],
+    ids=["tb-value", "plugin-value", "lanes-own-flag-value"],
+)
+def test_an_option_value_written_as_a_separate_word_still_runs_lanes(
+    tmp_path: Path, extra_args: tuple[str, ...]
+) -> None:
+    # The value word is not a test path, so it must not switch the run to serial.
+    _write_demo_project(tmp_path)
+
+    result = _run_pytest_in(tmp_path, extra_args=extra_args)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lane Test Summary" in result.stdout
+
+
+def test_asking_for_skip_reasons_does_not_stream_every_lane(tmp_path: Path) -> None:
+    # -rs is "-r s" (report skips), not "-s"; passing lanes stay folded away.
+    _write_demo_project(tmp_path)
+
+    result = _run_pytest_in(tmp_path, extra_args=("-rs",))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "lane output -----" not in result.stdout
+
+
+def test_disabling_capture_in_a_short_option_cluster_streams_lane_output(
+    tmp_path: Path,
+) -> None:
+    _write_demo_project(tmp_path)
+
+    result = _run_pytest_in(tmp_path, extra_args=("-vs",))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "----- io lane output -----" in result.stdout
+
+
+def test_a_lane_printing_bytes_the_console_cannot_decode_still_finishes(
+    tmp_path: Path,
+) -> None:
+    # A reader thread that dies on a decode error stops draining the pipe and the
+    # lane blocks forever once the pipe buffer fills.
+    _write_demo_project(tmp_path)
+    (tmp_path / "io_tests" / "test_io.py").write_text(
+        "import os, sys\n"
+        "def test_io_lane_runs():\n"
+        "    sys.stdout.flush()\n"
+        "    os.write(1, b'\\x81\\x8d\\xff not text\\n')\n"
+        "    for index in range(20000):\n"
+        "        print('filler line', index)\n",
+        encoding="utf-8",
+    )
+
+    result = _run_pytest_in(tmp_path, extra_args=("-s",))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lane Test Summary" in result.stdout

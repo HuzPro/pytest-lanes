@@ -44,6 +44,7 @@ from pytest_lanes.reporter import (
 from pytest_lanes.scheduler import LaneWorkQueue, ordering_policy_for
 
 UNFINISHED_LANE_EXIT_CODE = int(ExitCode.INTERNAL_ERROR)
+_LANE_STOP_GRACE_SECONDS = 5.0
 
 
 @dataclass
@@ -101,8 +102,13 @@ def run_lane_commands(
         try:
             _run_scheduling_loop(work_queue, context, runs, readers)
         finally:
+            _stop_running_lanes(runs)
             for reader in readers:
                 reader.join(timeout=0.2)
+            # Lines a reader queued after the loop's last drain would otherwise be lost.
+            drain_lane_output_queue(
+                context.lane_output_queue, context.reporter, context.presenter
+            )
             context.presenter.stop()
 
         unreported_lanes = _mark_unreported_lanes(reporter, runs, commands)
@@ -131,12 +137,27 @@ def run_lane_commands(
 def _run_exit_code(runs: Sequence[_LaneRun], expected_lane_count: int) -> int:
     """The worst lane outcome; a lane that never reported one has not passed."""
     codes = [
-        UNFINISHED_LANE_EXIT_CODE if run.exit_code is None else run.exit_code
+        # None never reported; negative is a POSIX death by signal (OOM kill, segfault).
+        UNFINISHED_LANE_EXIT_CODE
+        if run.exit_code is None or run.exit_code < 0
+        else run.exit_code
         for run in runs
     ]
     if len(codes) < expected_lane_count:
         codes.append(UNFINISHED_LANE_EXIT_CODE)
     return max(codes, default=0)
+
+
+def _stop_running_lanes(runs: Sequence[_LaneRun]) -> None:
+    """On an interrupted run, don't leave lane processes running on their own."""
+    running = [run for run in runs if run.process.poll() is None]
+    for run in running:
+        run.process.terminate()
+    for run in running:
+        try:
+            run.process.wait(timeout=_LANE_STOP_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            run.process.kill()
 
 
 def _mark_unreported_lanes(
@@ -278,6 +299,8 @@ def _spawn_lane_subprocess(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        # A decode error would kill the reader thread; the lane then blocks on a full pipe.
+        errors="replace",
         bufsize=1,
     )
 

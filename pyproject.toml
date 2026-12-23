@@ -44,7 +44,7 @@ dependencies = [
 
 [project.optional-dependencies]
 rich = ["rich>=13"]
-test = ["rich>=13", "pytest-xdist>=3"]
+test = ["rich>=13", "pytest-xdist>=3", "pytest-cov>=5"]
 dev = ["ruff==0.16.*", "rich>=13"]
 
 [project.urls]

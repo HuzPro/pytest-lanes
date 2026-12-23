@@ -2,6 +2,27 @@
 
 ## 0.3.2 - 2026-08-06
 
+- **Fixed: a run could hang forever** when a lane printed bytes the console
+  encoding can't decode. Lane output is now decoded with replacement
+  characters instead of stopping the reader.
+- **Fixed: a lane killed by a signal passed the run.** On Linux and macOS an
+  OOM kill or segfault reports a negative exit code, which lost to `0`. The
+  run now fails.
+- **Fixed: an option value written as a separate word switched lanes off.**
+  `pytest --tb short`, `-p no:warnings` or `--lanes-max-workers 2` read the
+  value as a test path and quietly ran serially. Targeted runs are now
+  detected from pytest's own parse.
+- **Fixed: `-rs` streamed every lane's output.** Live output now follows
+  pytest's parsed capture mode, so only `-s` / `--capture=no` turn it on.
+- **Fixed: Ctrl+C left lane processes and staging directories behind.**
+  Running lanes are stopped and temp directories removed on any exit.
+- **Fixed: combined coverage reports failed on code with no source file**
+  (for example code `exec`'d under a fake filename). Reports now ignore such
+  errors the way pytest-cov does, and a failure prints coverage's reason.
+- **`--lanes-auto` skips directories pytest never collects** (`node_modules`,
+  `build`, `dist`, virtualenvs, dot-directories) instead of walking them on
+  every run.
+
 - **Cheaper to have installed.** The plugin no longer imports `rich` (or
   its own balancing and suggestion modules) until something actually uses
   them, cutting the import cost the plugin adds to every pytest run in the

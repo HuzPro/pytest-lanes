@@ -8,12 +8,14 @@ from pytest_lanes.invocation import (
     has_custom_selection,
     has_targeted_paths,
     passthrough_args_for_lanes,
-    wants_live_lane_output,
 )
 
 
-def test_split_lane_def_value_is_not_a_targeted_path() -> None:
-    assert has_targeted_paths(("--lane-def", "db=tests/db", ".")) is False
+def test_only_a_named_path_beyond_the_rootdir_is_a_targeted_run() -> None:
+    assert has_targeted_paths(()) is False
+    assert has_targeted_paths((".",)) is False
+    assert has_targeted_paths(("tests/db",)) is True
+    assert has_targeted_paths((".", "tests/test_api.py::test_login")) is True
 
 
 @pytest.mark.parametrize(
@@ -48,24 +50,6 @@ def test_selection_arguments_are_a_custom_selection(argument: str) -> None:
 )
 def test_lanes_own_flags_are_not_a_custom_selection(argument: str) -> None:
     assert has_custom_selection((".", argument)) is False
-
-
-@pytest.mark.parametrize(
-    "argument",
-    ["-s", "--capture=no", "--capture", "-sv", "-xs"],
-)
-def test_disabling_capture_asks_for_live_lane_output(argument: str) -> None:
-    # Given -s: output must stream live, not only on failure.
-    assert wants_live_lane_output((".", argument)) is True
-
-
-@pytest.mark.parametrize(
-    "argument",
-    ["-q", "--capture=fd", "--capture=sys", "-x", "--co", "--strict-markers"],
-)
-def test_ordinary_arguments_leave_lane_output_captured(argument: str) -> None:
-    # Given no live-output request, output stays folded into the summary.
-    assert wants_live_lane_output((".", argument)) is False
 
 
 def test_passthrough_strips_lane_def_pairs_and_inline_forms() -> None:

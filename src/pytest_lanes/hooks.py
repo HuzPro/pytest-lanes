@@ -22,7 +22,6 @@ from pytest_lanes.explain import format_lane_explanation
 from pytest_lanes.invocation import (
     invocation_args,
     passthrough_args_for_lanes,
-    wants_live_lane_output,
 )
 from pytest_lanes.lane_selection import (
     apply_lane_filter,
@@ -190,9 +189,11 @@ def pytest_cmdline_main(config: pytest.Config) -> int | None:
     )
     rootpath = _rootpath_of(config)
     duration_store = duration_store_for_rootdir(rootpath)
-    show_lane_output = bool(
-        config.getoption("--lanes-show-output")
-    ) or wants_live_lane_output(args)
+    # pytest folds -s, -vs and --capture no into capture="no"; -rs stays "fd".
+    show_lane_output = (
+        bool(config.getoption("--lanes-show-output"))
+        or config.getoption("capture") == "no"
+    )
 
     if config.getoption("--lanes-no-shard"):
         plan_path = None
