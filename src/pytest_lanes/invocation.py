@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -31,18 +30,9 @@ SELECTION_FLAGS = frozenset(
 
 _SELECTION_PREFIXES = ("-k", "-m", "--lane=")
 
-# Uncaptured output streams live instead of folding into the summary.
-_CAPTURE_DISABLING_ARGS = frozenset({"-s", "--capture=no", "--capture"})
-_SHORT_OPTION_CLUSTER = re.compile(r"^-[a-zA-Z]+$")
-_CAPTURE_DISABLING_SHORT_OPTION = "s"
-
 
 def invocation_args(config: SupportsInvocationParams) -> tuple[str, ...]:
     return tuple(str(arg) for arg in config.invocation_params.args)
-
-
-def is_positional_arg(arg: str) -> bool:
-    return not arg.startswith("-")
 
 
 def has_custom_selection(invocation_args_value: tuple[str, ...]) -> bool:
@@ -52,23 +42,9 @@ def has_custom_selection(invocation_args_value: tuple[str, ...]) -> bool:
     )
 
 
-def wants_live_lane_output(invocation_args_value: tuple[str, ...]) -> bool:
-    """Did the caller disable capture, i.e. ask to see output as it happens?"""
-    for arg in invocation_args_value:
-        if arg in _CAPTURE_DISABLING_ARGS:
-            return True
-        if _SHORT_OPTION_CLUSTER.match(arg) and (
-            _CAPTURE_DISABLING_SHORT_OPTION in arg
-        ):
-            return True
-    return False
-
-
-def has_targeted_paths(invocation_args_value: tuple[str, ...]) -> bool:
-    for arg in _args_without_lane_def_values(invocation_args_value):
-        if is_positional_arg(arg) and arg != ".":
-            return True
-    return False
+def has_targeted_paths(positional_args: Sequence[str]) -> bool:
+    """Whether pytest's parsed positional arguments name anything but the rootdir."""
+    return any(arg != "." for arg in positional_args)
 
 
 def passthrough_args_for_lanes(

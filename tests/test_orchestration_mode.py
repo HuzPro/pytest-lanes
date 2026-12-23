@@ -15,9 +15,11 @@ class _FakeConfig:
         full: bool = False,
         explain: bool = False,
         invocation_args: tuple[str, ...] = (),
+        positional: tuple[str, ...] = (),
     ) -> None:
         self._full = full
         self._explain = explain
+        self._positional = list(positional)
         self.invocation_params = type("InvocationParams", (), {"args": invocation_args})
 
     def getoption(self, option_name: str) -> object:
@@ -25,6 +27,8 @@ class _FakeConfig:
             return self._full
         if option_name == "--lanes-explain":
             return self._explain
+        if option_name == "file_or_dir":
+            return self._positional
         return False
 
 
@@ -48,7 +52,9 @@ def test_dot_target_without_full_flag_yields_standard_mode() -> None:
 
 def test_targeted_path_bypasses_orchestration_even_with_full_flag() -> None:
     config = _FakeConfig(
-        full=True, invocation_args=("test_full_build_verification.py", "--lanes-full")
+        full=True,
+        invocation_args=("test_full_build_verification.py", "--lanes-full"),
+        positional=("test_full_build_verification.py",),
     )
 
     assert orchestration_mode(config) is None

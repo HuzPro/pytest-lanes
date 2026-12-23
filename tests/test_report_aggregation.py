@@ -94,3 +94,29 @@ def test_explicitly_disabled_coverage_report_is_not_resurrected(
     # Assert
     assert plan.coverage_requested is True
     assert plan.coverage_reports == ()
+
+
+def test_combined_coverage_reports_skip_unreadable_sources_like_pytest_cov(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # pytest-cov passes ignore_errors=True; a stray exec'd "file" must not sink the report.
+    from pytest_lanes import report_aggregation
+
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        report_aggregation,
+        "_run_coverage",
+        lambda arguments: calls.append(arguments) or True,
+    )
+    plan = report_aggregation.LaneReportPlan(
+        staging_dir=tmp_path,
+        coverage_requested=True,
+        coverage_reports=("term-missing", "xml:cov.xml", "html:htmlcov"),
+    )
+
+    report_aggregation.aggregate_lane_reports(plan, ["db", "other"])
+
+    combine, *reports = calls
+    assert combine[0] == "combine"
+    assert len(reports) == 3
+    assert all("--ignore-errors" in report for report in reports)

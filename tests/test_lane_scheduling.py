@@ -261,3 +261,45 @@ def test_staging_directories_are_removed_even_when_the_run_is_interrupted(
 
     assert len(created) == 2
     assert not any(path.exists() for path in created)
+
+
+def test_a_lane_killed_by_a_signal_fails_the_run() -> None:
+    # POSIX reports death by signal as a negative code; SIGKILL from an OOM killer is -9.
+    runs = [
+        executor._LaneRun(name="db", process=_FakeProcess(0), exit_code=0),
+        executor._LaneRun(name="other", process=_FakeProcess(-9), exit_code=-9),
+    ]
+
+    assert executor._run_exit_code(runs, expected_lane_count=2) > 0
+
+
+class _StillRunningProcess:
+    def __init__(self) -> None:
+        self.terminated = False
+
+    def poll(self) -> int | None:
+        return -15 if self.terminated else None
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+    def wait(self, timeout: float | None = None) -> int:
+        return -15
+
+    def kill(self) -> None:
+        self.terminated = True
+
+
+def test_interrupting_the_run_stops_every_lane_still_running(monkeypatch) -> None:
+    process = _StillRunningProcess()
+
+    def interrupted_loop(work_queue, context, runs, readers) -> None:
+        runs.append(executor._LaneRun(name="db", process=process))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(executor, "_run_scheduling_loop", interrupted_loop)
+
+    with pytest.raises(KeyboardInterrupt):
+        executor.run_lane_commands(_commands("db"), max_workers=1)
+
+    assert process.terminated
