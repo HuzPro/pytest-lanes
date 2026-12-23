@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.2 - 2026-08-06
+## 0.3.2 - 2026-12-24
 
 - **Fixed: a run could hang forever** when a lane printed bytes the console
   encoding can't decode. Lane output is now decoded with replacement
