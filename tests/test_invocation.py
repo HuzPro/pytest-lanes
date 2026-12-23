@@ -27,6 +27,8 @@ def test_only_a_named_path_beyond_the_rootdir_is_a_targeted_run() -> None:
         "-mslow",
         "-vk",
         "-xvm",
+        "-vktest_io",
+        "-vmunit_1",
         "--lane",
         "--lane=db",
         "--lf",
@@ -70,3 +72,15 @@ def test_a_short_cluster_without_a_selection_flag_is_not_a_custom_selection(
 ) -> None:
     # In -rk the k is -r's value; in -pno:... the m-free cluster is a plugin name.
     assert has_custom_selection((".", argument)) is False
+
+
+@pytest.mark.parametrize("rootdir", [".", "./", ".\\"])
+def test_passthrough_drops_every_spelling_of_the_rootdir(rootdir: str) -> None:
+    # Passed on, the rootdir would make every lane collect the whole suite.
+    assert passthrough_args_for_lanes((rootdir, "-q")) == ("-q",)
+
+
+def test_passthrough_keeps_an_empty_option_value() -> None:
+    args = ("--cov=.", "--cov-report", "")
+
+    assert passthrough_args_for_lanes(args) == args

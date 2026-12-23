@@ -38,6 +38,8 @@ _CACHE_DEPENDENT_OPTIONS = (
     "lf",
     "failedfirst",
     "newfirst",
+    "cacheclear",
+    "cacheshow",
     "stepwise",
     "stepwise_skip",
 )
