@@ -96,32 +96,34 @@ def run_lane_commands(
 
     runs: list[_LaneRun] = []
     readers: list[threading.Thread] = []
-    context.presenter.start()
     try:
-        _run_scheduling_loop(work_queue, context, runs, readers)
+        context.presenter.start()
+        try:
+            _run_scheduling_loop(work_queue, context, runs, readers)
+        finally:
+            for reader in readers:
+                reader.join(timeout=0.2)
+            context.presenter.stop()
+
+        unreported_lanes = _mark_unreported_lanes(reporter, runs, commands)
+        _print_lane_outputs(reporter, show_lane_output)
+
+        aggregate_lane_reports(report_plan, [command.name for command in commands])
+
+        wall_seconds = time.perf_counter() - start_wall
+        context.presenter.print_summary(wall_seconds=wall_seconds)
+
+        _record_run_durations(
+            reporter,
+            store,
+            context.durations_dir,
+            shard_parents=shard_parents,
+            unreported_lanes=unreported_lanes,
+        )
     finally:
-        for reader in readers:
-            reader.join(timeout=0.2)
-        context.presenter.stop()
-
-    unreported_lanes = _mark_unreported_lanes(reporter, runs, commands)
-    _print_lane_outputs(reporter, show_lane_output)
-
-    aggregate_lane_reports(report_plan, [command.name for command in commands])
-
-    wall_seconds = time.perf_counter() - start_wall
-    context.presenter.print_summary(wall_seconds=wall_seconds)
-
-    _record_run_durations(
-        reporter,
-        store,
-        context.durations_dir,
-        shard_parents=shard_parents,
-        unreported_lanes=unreported_lanes,
-    )
-    # Deleting a large coverage/html staging tree must not delay the summary.
-    shutil.rmtree(reports_dir, ignore_errors=True)
-    shutil.rmtree(context.durations_dir, ignore_errors=True)
+        # Deleting a large coverage/html staging tree must not delay the summary.
+        shutil.rmtree(reports_dir, ignore_errors=True)
+        shutil.rmtree(context.durations_dir, ignore_errors=True)
 
     return _run_exit_code(runs, expected_lane_count=len(commands))
 

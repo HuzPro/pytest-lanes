@@ -40,7 +40,7 @@ def test_bearing_subdirectories(rootpath: Path) -> tuple[Path, ...]:
     """The immediate subdirectories a lane could be built from, sorted by name."""
     return tuple(
         directory
-        for directory in sorted(rootpath.iterdir())
+        for directory in sorted(rootpath.iterdir(), key=lambda entry: entry.name)
         if directory.is_dir()
         and is_lane_candidate_directory(directory)
         and contains_test_files(directory)

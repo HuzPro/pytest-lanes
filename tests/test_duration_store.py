@@ -9,6 +9,7 @@ from pytest_lanes.durations import (
     JsonFileDurationStore,
     LaneRecord,
     duration_store_for_rootdir,
+    lane_record_from_file,
 )
 
 
@@ -92,3 +93,19 @@ def test_store_for_rootdir_lives_under_the_pytest_cache(tmp_path: Path) -> None:
 
     expected = tmp_path / ".pytest_cache" / "v" / "pytest-lanes" / "lane_durations.json"
     assert expected.exists()
+
+
+def test_a_child_measurement_without_a_total_keeps_its_file_timings(
+    tmp_path: Path,
+) -> None:
+    sidecar = tmp_path / "db.json"
+    sidecar.write_text(
+        json.dumps({"startup": 1.5, "collect": 0.5, "files": {"tests/test_a.py": 2.0}}),
+        encoding="utf-8",
+    )
+
+    record = lane_record_from_file(sidecar)
+
+    assert record.startup == 1.5
+    assert record.collect == 0.5
+    assert record.files == (("tests/test_a.py", 2.0),)

@@ -237,3 +237,27 @@ def test_intolerant_lane_keeps_no_tests_collected_as_a_failure() -> None:
     executor._record_finished_lanes([run], reporter, work_queue)
 
     assert run.exit_code == 5
+
+
+def test_staging_directories_are_removed_even_when_the_run_is_interrupted(
+    monkeypatch,
+) -> None:
+    created: list[Path] = []
+    real_mkdtemp = executor.tempfile.mkdtemp
+
+    def tracking_mkdtemp(*args, **kwargs) -> str:
+        path = real_mkdtemp(*args, **kwargs)
+        created.append(Path(path))
+        return path
+
+    def interrupted_loop(*args, **kwargs) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(executor.tempfile, "mkdtemp", tracking_mkdtemp)
+    monkeypatch.setattr(executor, "_run_scheduling_loop", interrupted_loop)
+
+    with pytest.raises(KeyboardInterrupt):
+        executor.run_lane_commands(_commands("db"), max_workers=1)
+
+    assert len(created) == 2
+    assert not any(path.exists() for path in created)
