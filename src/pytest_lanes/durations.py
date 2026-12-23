@@ -88,7 +88,9 @@ class LaneRecord:
 
 def lane_record_from_file(path: Path) -> LaneRecord:
     """One lane's recorded measurements, zeroed when the file is absent."""
-    return _lane_record_from_json(json_dict_or_empty(path)) or LaneRecord(total=0.0)
+    # The parent supplies the lane's wall time, so a sidecar's own total is optional.
+    measured = {"total": 0.0, **json_dict_or_empty(path)}
+    return _lane_record_from_json(measured) or LaneRecord(total=0.0)
 
 
 class DurationStore(Protocol):

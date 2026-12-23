@@ -79,3 +79,15 @@ def test_directory_named_other_does_not_collide_with_the_fallback(
     fallback = config.fallback_lane()
     assert fallback is not None
     assert fallback.name != "other"
+
+
+def test_lane_order_sorts_directory_names_the_same_way_on_every_platform(
+    tmp_path: Path,
+) -> None:
+    _write_test_file(tmp_path / "a_tests")
+    _write_test_file(tmp_path / "B_tests")
+
+    config = auto_lane_config_or_none(tmp_path)
+
+    assert config is not None
+    assert config.subprocess_order_standard == ("B_tests", "a_tests")

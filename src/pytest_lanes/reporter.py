@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import math
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -505,7 +506,7 @@ class RichLaneDisplay:
         self._live: Live | None = None
         self._console = new_console()
         self._clock = reporter.clock
-        self._last_table_built_at = 0.0
+        self._last_table_built_at = -math.inf
 
     def start(self) -> None:
         from rich.live import Live
