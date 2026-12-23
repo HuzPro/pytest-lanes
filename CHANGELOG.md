@@ -14,6 +14,10 @@
   detected from pytest's own parse.
 - **Fixed: `-rs` streamed every lane's output.** Live output now follows
   pytest's parsed capture mode, so only `-s` / `--capture=no` turn it on.
+- **Fixed: cache-dependent flags crashed every lane.** `--lf`, `--ff`,
+  `--nf`, `--sw` and `--lane`, including from ini `addopts` or
+  `PYTEST_ADDOPTS`, now run plain pytest instead. Clustered `-vk` / `-vm`
+  are recognised as selections, and `pytest ./` counts as the rootdir.
 - **Fixed: Ctrl+C left lane processes and staging directories behind.**
   Running lanes are stopped and temp directories removed on any exit.
 - **Fixed: combined coverage reports failed on code with no source file**

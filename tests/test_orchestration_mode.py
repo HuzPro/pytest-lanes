@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from unittest.mock import patch
 
+import pytest
+
 from pytest_lanes.constants import TEST_ORCHESTRATION_CHILD_ENV
 from pytest_lanes.mode import orchestration_mode
 
@@ -16,10 +18,12 @@ class _FakeConfig:
         explain: bool = False,
         invocation_args: tuple[str, ...] = (),
         positional: tuple[str, ...] = (),
+        enabled_options: tuple[str, ...] = (),
     ) -> None:
         self._full = full
         self._explain = explain
         self._positional = list(positional)
+        self._enabled_options = set(enabled_options)
         self.invocation_params = type("InvocationParams", (), {"args": invocation_args})
 
     def getoption(self, option_name: str) -> object:
@@ -29,7 +33,7 @@ class _FakeConfig:
             return self._explain
         if option_name == "file_or_dir":
             return self._positional
-        return False
+        return option_name in self._enabled_options
 
 
 def _without_child_env_var():
@@ -87,3 +91,31 @@ def test_child_environment_variable_disables_orchestration() -> None:
 
     with patch.dict(os.environ, {TEST_ORCHESTRATION_CHILD_ENV: "1"}, clear=False):
         assert orchestration_mode(config) is None
+
+
+@pytest.mark.parametrize(
+    "parsed_option",
+    ["lf", "failedfirst", "newfirst", "stepwise", "stepwise_skip"],
+)
+def test_options_that_need_the_cache_step_aside_wherever_they_were_set(
+    parsed_option: str,
+) -> None:
+    # Lanes run with the cache plugin off, so these would crash every lane.
+    config = _FakeConfig(invocation_args=(".",), enabled_options=(parsed_option,))
+
+    with _without_child_env_var():
+        assert orchestration_mode(config) is None
+
+
+def test_a_lane_chosen_through_addopts_steps_aside() -> None:
+    config = _FakeConfig(invocation_args=(".",), enabled_options=("--lane",))
+
+    with _without_child_env_var():
+        assert orchestration_mode(config) is None
+
+
+def test_the_rootdir_written_with_a_trailing_slash_is_not_a_targeted_path() -> None:
+    config = _FakeConfig(invocation_args=("./",), positional=("./",))
+
+    with _without_child_env_var():
+        assert orchestration_mode(config) == "standard"

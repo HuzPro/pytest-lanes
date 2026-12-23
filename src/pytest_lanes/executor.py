@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import queue
 import shutil
@@ -45,6 +46,7 @@ from pytest_lanes.scheduler import LaneWorkQueue, ordering_policy_for
 
 UNFINISHED_LANE_EXIT_CODE = int(ExitCode.INTERNAL_ERROR)
 _LANE_STOP_GRACE_SECONDS = 5.0
+_LANE_REAP_SECONDS = 1.0
 
 
 @dataclass
@@ -75,8 +77,45 @@ def run_lane_commands(
     # The env var predates the flag; CI jobs use it without changing the command.
     show_lane_output = show_lane_output or env_flag_enabled(SHOW_LANE_OUTPUT_ENV)
     reports_dir = Path(tempfile.mkdtemp(prefix="pytest-lanes-reports-"))
+    durations_dir = Path(tempfile.mkdtemp(prefix="pytest-lanes-durations-"))
+    runs: list[_LaneRun] = []
+    try:
+        _run_lanes(
+            commands,
+            runs,
+            max_workers=max_workers,
+            store=duration_store
+            if duration_store is not None
+            else InMemoryDurationStore(),
+            reports_dir=reports_dir,
+            durations_dir=durations_dir,
+            shard_parents=shard_parents,
+            reproduce_overrides=reproduce_overrides,
+            show_lane_output=show_lane_output,
+            start_wall=start_wall,
+        )
+    finally:
+        # Deleting a large coverage/html staging tree must not delay the summary.
+        shutil.rmtree(reports_dir, ignore_errors=True)
+        shutil.rmtree(durations_dir, ignore_errors=True)
+
+    return _run_exit_code(runs, expected_lane_count=len(commands))
+
+
+def _run_lanes(
+    commands: list[LaneCommand],
+    runs: list[_LaneRun],
+    *,
+    max_workers: int,
+    store: DurationStore,
+    reports_dir: Path,
+    durations_dir: Path,
+    shard_parents: Mapping[str, str] | None,
+    reproduce_overrides: Mapping[str, tuple[str, ...]] | None,
+    show_lane_output: bool,
+    start_wall: float,
+) -> None:
     commands, report_plan = prepare_lane_reports(commands, staging_dir=reports_dir)
-    store = duration_store if duration_store is not None else InMemoryDurationStore()
     recorded_durations = store.recorded_durations()
     reporter = LaneProgressReporter(expected_durations=recorded_durations)
     reporter.register_lanes(
@@ -87,7 +126,7 @@ def run_lane_commands(
         lane_output_queue=queue.Queue(),
         reporter=reporter,
         presenter=build_lane_display(reporter, show_lane_stream=show_lane_output),
-        durations_dir=Path(tempfile.mkdtemp(prefix="pytest-lanes-durations-")),
+        durations_dir=durations_dir,
     )
     work_queue = LaneWorkQueue(
         commands,
@@ -95,13 +134,12 @@ def run_lane_commands(
         policy=ordering_policy_for(recorded_durations),
     )
 
-    runs: list[_LaneRun] = []
     readers: list[threading.Thread] = []
+    context.presenter.start()
     try:
-        context.presenter.start()
+        _run_scheduling_loop(work_queue, context, runs, readers)
+    finally:
         try:
-            _run_scheduling_loop(work_queue, context, runs, readers)
-        finally:
             _stop_running_lanes(runs)
             for reader in readers:
                 reader.join(timeout=0.2)
@@ -109,29 +147,24 @@ def run_lane_commands(
             drain_lane_output_queue(
                 context.lane_output_queue, context.reporter, context.presenter
             )
+        finally:
             context.presenter.stop()
 
-        unreported_lanes = _mark_unreported_lanes(reporter, runs, commands)
-        _print_lane_outputs(reporter, show_lane_output)
+    unreported_lanes = _mark_unreported_lanes(reporter, runs, commands)
+    _print_lane_outputs(reporter, show_lane_output)
 
-        aggregate_lane_reports(report_plan, [command.name for command in commands])
+    aggregate_lane_reports(report_plan, [command.name for command in commands])
 
-        wall_seconds = time.perf_counter() - start_wall
-        context.presenter.print_summary(wall_seconds=wall_seconds)
+    wall_seconds = time.perf_counter() - start_wall
+    context.presenter.print_summary(wall_seconds=wall_seconds)
 
-        _record_run_durations(
-            reporter,
-            store,
-            context.durations_dir,
-            shard_parents=shard_parents,
-            unreported_lanes=unreported_lanes,
-        )
-    finally:
-        # Deleting a large coverage/html staging tree must not delay the summary.
-        shutil.rmtree(reports_dir, ignore_errors=True)
-        shutil.rmtree(context.durations_dir, ignore_errors=True)
-
-    return _run_exit_code(runs, expected_lane_count=len(commands))
+    _record_run_durations(
+        reporter,
+        store,
+        durations_dir,
+        shard_parents=shard_parents,
+        unreported_lanes=unreported_lanes,
+    )
 
 
 def _run_exit_code(runs: Sequence[_LaneRun], expected_lane_count: int) -> int:
@@ -152,12 +185,17 @@ def _stop_running_lanes(runs: Sequence[_LaneRun]) -> None:
     """On an interrupted run, don't leave lane processes running on their own."""
     running = [run for run in runs if run.process.poll() is None]
     for run in running:
-        run.process.terminate()
+        with contextlib.suppress(OSError):
+            run.process.terminate()
+    deadline = time.monotonic() + _LANE_STOP_GRACE_SECONDS
     for run in running:
         try:
-            run.process.wait(timeout=_LANE_STOP_GRACE_SECONDS)
+            run.process.wait(timeout=max(deadline - time.monotonic(), 0.0))
         except subprocess.TimeoutExpired:
-            run.process.kill()
+            with contextlib.suppress(OSError):
+                run.process.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                run.process.wait(timeout=_LANE_REAP_SECONDS)
 
 
 def _mark_unreported_lanes(
@@ -181,6 +219,10 @@ def _record_run_durations(
     unreported_lanes: AbstractSet[str] = frozenset(),
 ) -> None:
     parents = dict(shard_parents or {})
+    # One shard's files alone would overwrite the whole lane's recorded timings.
+    parents_with_unreported_shards = {
+        parents[name] for name in unreported_lanes if name in parents
+    }
     finished: dict[str, LaneRecord] = {}
     shard_measurements: dict[str, list[LaneRecord]] = {}
 
@@ -200,6 +242,8 @@ def _record_run_durations(
         )
 
     for parent, measurements in shard_measurements.items():
+        if parent in parents_with_unreported_shards:
+            continue
         finished[parent] = _merged_parent_record(measurements)
 
     if finished:
