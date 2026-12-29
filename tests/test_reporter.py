@@ -569,3 +569,116 @@ def test_rich_table_caption_shows_estimated_time_remaining() -> None:
     table = display._build_table()
 
     assert "eta 20.00s" in str(table.caption)
+
+
+def test_rich_summary_escapes_brackets_in_lane_names_and_failed_test_ids(
+    monkeypatch,
+) -> None:
+    if not lane_reporter.HAS_RICH:
+        pytest.skip("rich is not installed")
+    from rich.console import Console
+
+    reporter = LaneProgressReporter(clock=lambda: 10.0)
+    reporter.register_lanes(["api[b]"])
+    reporter.mark_started("api[b]")
+    reporter.capture_output_line(
+        "api[b]",
+        "FAILED tests/test_routes.py::test_route[/users] - AssertionError",
+    )
+    reporter.capture_output_line(
+        "api[b]",
+        "FAILED tests/test_routes.py::test_bold[[b]] - AssertionError",
+    )
+    reporter.mark_finished("api[b]", exit_code=1)
+
+    buffer = io.StringIO()
+    monkeypatch.setattr(
+        lane_reporter, "new_console", lambda: Console(file=buffer, width=160)
+    )
+    display = lane_reporter.RichLaneDisplay(reporter)
+    display.start()
+    display.refresh()
+    display.stop()
+    display.print_summary(wall_seconds=1.0)
+
+    rendered = buffer.getvalue()
+    assert "api[b]" in rendered
+    assert "test_route[/users]" in rendered
+    assert "test_bold[[b]]" in rendered
+    assert "pytest --lane=api[b]" in rendered
+
+
+def test_rich_emit_lane_line_does_not_parse_markup_from_raw_stdout(
+    monkeypatch,
+) -> None:
+    if not lane_reporter.HAS_RICH:
+        pytest.skip("rich is not installed")
+    from rich.console import Console
+
+    reporter = LaneProgressReporter(clock=lambda: 10.0)
+    reporter.register_lanes(["api"])
+
+    buffer = io.StringIO()
+    monkeypatch.setattr(
+        lane_reporter, "new_console", lambda: Console(file=buffer, width=160)
+    )
+    display = lane_reporter.RichLaneDisplay(reporter, show_lane_stream=True)
+    display.start()
+    display.emit_lane_line("api", "request [/users] with [b]literal[/b] tags\n")
+    display.stop()
+
+    rendered = buffer.getvalue()
+    assert "[/users]" in rendered
+    assert "[b]literal[/b]" in rendered
+
+
+def test_extract_failed_test_lines_includes_fixture_and_collection_errors() -> None:
+    output = (
+        "FAILED tests/test_a.py::test_fail - AssertionError: boom\n"
+        "ERROR tests/test_b.py::test_fixture_err - RuntimeError: db down\n"
+        "ERROR tests/test_broken.py - SyntaxError: bad syntax"
+    )
+
+    assert extract_failed_test_lines(output) == [
+        "tests/test_a.py::test_fail",
+        "tests/test_b.py::test_fixture_err",
+        "tests/test_broken.py",
+    ]
+
+
+def test_summary_counts_ignore_arbitrary_stdout_and_count_errors() -> None:
+    reporter = LaneProgressReporter(clock=lambda: 0.0)
+    reporter.register_lanes(["db"])
+    reporter.mark_started("db")
+    reporter.capture_output_line("db", "collected 3 items")
+    reporter.capture_output_line("db", "log: 99 passed, 42 skipped in memory")
+    reporter.capture_output_line("db", "2 passed")
+    reporter.capture_output_line(
+        "db", "ERROR tests/test_db.py::test_one - RuntimeError: setup failed"
+    )
+    reporter.capture_output_line(
+        "db", "ERROR tests/test_db.py::test_two - RuntimeError: setup failed"
+    )
+    reporter.capture_output_line("db", "===== 1 passed, 2 errors in 0.40s =====")
+    reporter.mark_finished("db", exit_code=1)
+
+    row = reporter.live_rows()[0]
+    assert row.passed == 1
+    assert row.skipped == 0
+    assert row.failed == 2
+    summary = reporter.build_summary(wall_seconds=0.5)
+    assert "Total: 3 collected | 1 passed | 2 failed | 0 skipped" in summary
+
+
+def test_summary_counts_handle_quiet_error_summary_without_short_summary() -> None:
+    reporter = LaneProgressReporter(clock=lambda: 0.0)
+    reporter.register_lanes(["db"])
+    reporter.mark_started("db")
+    reporter.capture_output_line("db", "collected 2 items")
+    reporter.capture_output_line("db", "1 failed, 1 error in 0.25s")
+    reporter.mark_finished("db", exit_code=1)
+
+    row = reporter.live_rows()[0]
+    assert row.failed == 2
+    summary = reporter.build_summary(wall_seconds=0.3)
+    assert "Total: 2 collected | 0 passed | 2 failed | 0 skipped" in summary

@@ -25,12 +25,25 @@ def new_console() -> Console:
     return Console()
 
 
+def _rich_escape(text: str) -> str:
+    from rich.markup import escape
+
+    return escape(text)
+
+
 _ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
 _PROGRESS_PERCENT_PATTERN = re.compile(r"\[(\s*\d{1,3})%\]")
 # The per-test result glyphs pytest prints before a [ NN%] progress marker.
 _PROGRESS_LINE_GLYPHS = ".sFEXx"
 _COLLECTED_PATTERN = re.compile(r"collected (\d+) items?")
-_SUMMARY_COUNTS_PATTERN = re.compile(r"(\d+) (passed|failed|skipped|error|deselected)")
+_SUMMARY_LINE_PATTERN = re.compile(
+    r"^(?:=+\s+)?(?P<body>\d+\s+[a-z][a-z -]*(?:,\s+\d+\s+[a-z][a-z -]*)*)"
+    r"\s+in\s+\d+(?:\.\d+)?s(?:\s+\(\d+:\d{2}:\d{2}\))?(?:\s+=+)?$"
+)
+_SUMMARY_COUNTS_PATTERN = re.compile(
+    r"(\d+)\s+(passed|failed|skipped|errors?|deselected)\b"
+)
+_FAILED_LINE_PREFIXES = ("FAILED ", "ERROR ")
 
 LANE_STATUS_PENDING = "pending"
 LANE_STATUS_RUNNING = "running"
@@ -54,6 +67,7 @@ class LaneResult(TypedDict):
     failed_tests: list[str]
     collected_count: int
     passed_count: int
+    failed_count: int
     skipped_count: int
 
 
@@ -110,7 +124,9 @@ def _compute_aggregate_counts(
 ) -> tuple[int, int, int, int]:
     total_collected = sum(r["collected_count"] for r in lane_results)
     total_passed = sum(r["passed_count"] for r in lane_results)
-    total_failed = sum(len(r["failed_tests"]) for r in lane_results)
+    total_failed = sum(
+        max(r["failed_count"], len(r["failed_tests"])) for r in lane_results
+    )
     total_skipped = sum(r["skipped_count"] for r in lane_results)
     return total_collected, total_passed, total_failed, total_skipped
 
@@ -119,10 +135,18 @@ def extract_failed_test_lines(lane_output: str) -> list[str]:
     failed: list[str] = []
     for line in lane_output.splitlines():
         stripped = _strip_ansi(line).strip()
-        if not stripped.startswith("FAILED "):
+        prefix = next(
+            (
+                candidate
+                for candidate in _FAILED_LINE_PREFIXES
+                if stripped.startswith(candidate)
+            ),
+            None,
+        )
+        if prefix is None:
             continue
 
-        payload = stripped[len("FAILED ") :]
+        payload = stripped[len(prefix) :]
         test_name, _, _ = payload.partition(" - ")
         test_name = test_name.strip()
         if test_name:
@@ -212,6 +236,7 @@ class LaneState:
     failed_tests: list[str] = field(default_factory=list)
     collected_count: int = 0
     passed_count: int = 0
+    failed_count: int = 0
     skipped_count: int = 0
     output_lines: list[str] = field(default_factory=list)
 
@@ -260,6 +285,7 @@ class LaneProgressReporter:
             last_token = pre[space_idx + 1 :] if space_idx >= 0 else pre
             if last_token and all(c in _PROGRESS_LINE_GLYPHS for c in last_token):
                 lane.passed_count += last_token.count(".") + last_token.count("X")
+                lane.failed_count += last_token.count("F") + last_token.count("E")
                 lane.skipped_count += last_token.count("s")
 
     def _update_collected_count(self, lane: LaneState, plain: str) -> None:
@@ -268,17 +294,25 @@ class LaneProgressReporter:
             lane.collected_count = int(collected_match.group(1))
 
     def _update_summary_counts(self, lane: LaneState, plain: str) -> None:
-        if " passed" not in plain and " skipped" not in plain:
+        summary_match = _SUMMARY_LINE_PATTERN.match(plain.strip())
+        if summary_match is None:
             return
-        for count_match in _SUMMARY_COUNTS_PATTERN.finditer(plain):
+        summary_failed = 0
+        for count_match in _SUMMARY_COUNTS_PATTERN.finditer(
+            summary_match.group("body")
+        ):
             count = int(count_match.group(1))
             label = count_match.group(2)
             if label == "passed":
                 lane.passed_count = count
             elif label == "skipped":
                 lane.skipped_count = count
-            elif label == "deselected" and " passed" in plain:
-                lane.collected_count -= count
+            elif label in {"failed", "error", "errors"}:
+                summary_failed += count
+            elif label == "deselected":
+                lane.collected_count = max(0, lane.collected_count - count)
+        if summary_failed > 0:
+            lane.failed_count = max(summary_failed, len(lane.failed_tests))
 
     def capture_output_line(self, lane_name: str, line: str) -> None:
         lane = self._lanes[lane_name]
@@ -291,6 +325,7 @@ class LaneProgressReporter:
         extracted = extract_failed_test_lines(plain)
         if extracted:
             lane.failed_tests.extend(extracted)
+            lane.failed_count = max(lane.failed_count, len(lane.failed_tests))
 
         self._update_collected_count(lane, plain)
         self._update_summary_counts(lane, plain)
@@ -400,6 +435,7 @@ class LaneProgressReporter:
                     "failed_tests": list(lane.failed_tests),
                     "collected_count": lane.collected_count,
                     "passed_count": lane.passed_count,
+                    "failed_count": max(lane.failed_count, len(lane.failed_tests)),
                     "skipped_count": lane.skipped_count,
                 }
             )
@@ -423,7 +459,7 @@ class LaneProgressReporter:
             elapsed_seconds=self._elapsed_seconds_for(lane, now),
             collected=lane.collected_count,
             passed=lane.passed_count,
-            failed=len(lane.failed_tests),
+            failed=max(lane.failed_count, len(lane.failed_tests)),
             skipped=lane.skipped_count,
         )
 
@@ -528,7 +564,7 @@ class RichLaneDisplay:
         self, lane_results: list[LaneResult], max_lane_name_width: int
     ) -> None:
         for result in lane_results:
-            lane_name = result["name"].ljust(max_lane_name_width)
+            lane_name = _rich_escape(result["name"].ljust(max_lane_name_width))
             status_is_pass = result["exit_code"] == 0
             status_text = "PASS" if status_is_pass else "FAIL"
             lane_line = (
@@ -539,16 +575,16 @@ class RichLaneDisplay:
             self._console.print(lane_line)
             if not status_is_pass:
                 first_line, *rest = result["reproduce_lines"]
-                self._console.print(f"  [dim]reproduce:[/] {first_line}")
+                self._console.print(f"  [dim]reproduce:[/] {_rich_escape(first_line)}")
                 for line in rest:
-                    self._console.print(f"  [dim]or:[/] {line}")
+                    self._console.print(f"  [dim]or:[/] {_rich_escape(line)}")
 
     def _print_failed_tests_section(self, failed_lines: list[str]) -> None:
         if not failed_lines:
             return
         self._console.print("[bold red]Failed tests[/]")
         for line in failed_lines:
-            self._console.print(f"[red]{line}[/]")
+            self._console.print(f"[red]{_rich_escape(line)}[/]")
 
     def _print_totals_section(
         self,
@@ -592,7 +628,12 @@ class RichLaneDisplay:
     def emit_lane_line(self, lane_name: str, line: str) -> None:
         if not self._show_lane_stream:
             return
-        sink = print if self._live is None else self._live.console.print
+        live = self._live
+        sink: Callable[[str], None] = (
+            print
+            if live is None
+            else lambda text: live.console.print(text, markup=False, highlight=False)
+        )
         _emit_lane_line(sink, lane_name, line)
 
     def refresh(self) -> None:
@@ -628,7 +669,7 @@ class RichLaneDisplay:
     def _row_cells(self, row: LaneRow) -> tuple[str, ...]:
         """One cell per column, in the order ``_create_table_schema`` declares."""
         return (
-            row.name,
+            _rich_escape(row.name),
             _styled(row.status, _STATUS_STYLES.get(row.status, "")),
             self._progress_cell(row),
             _format_seconds(row.elapsed_seconds),

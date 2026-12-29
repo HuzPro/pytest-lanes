@@ -493,3 +493,45 @@ def test_disabling_the_capture_plugin_does_not_crash_the_run(tmp_path: Path) -> 
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Lane Test Summary" in result.stdout
+
+
+def test_failing_session_fixture_reports_errors_in_summary(tmp_path: Path) -> None:
+    _write_demo_project(tmp_path)
+    (tmp_path / "io_tests" / "conftest.py").write_text(
+        "import pytest\n"
+        "\n"
+        "@pytest.fixture(scope='session', autouse=True)\n"
+        "def broken_env():\n"
+        "    raise RuntimeError('container failed to start')\n",
+        encoding="utf-8",
+    )
+
+    result = _run_pytest_in(tmp_path)
+
+    assert result.returncode != 0
+    assert "Lane Test Summary" in result.stdout
+    assert "Failed tests" in result.stdout
+    assert "io_tests/test_io.py::test_io_lane_runs" in result.stdout
+    assert "1 failed" in result.stdout
+
+
+def test_brackets_in_parametrized_failure_and_live_output_do_not_crash_rich(
+    tmp_path: Path,
+) -> None:
+    _write_demo_project(tmp_path)
+    (tmp_path / "unit_tests" / "test_unit.py").write_text(
+        "import pytest\n"
+        "\n"
+        "@pytest.mark.parametrize('route', ['/users', '[b]'])\n"
+        "def test_route(route):\n"
+        "    print(f'checking [{route}]')\n"
+        "    assert False\n",
+        encoding="utf-8",
+    )
+
+    result = _run_pytest_in(tmp_path, extra_args=("-s",))
+
+    assert result.returncode != 0
+    assert "MarkupError" not in result.stdout + result.stderr
+    assert "test_route[/users]" in result.stdout
+    assert "test_route[[b]]" in result.stdout
