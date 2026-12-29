@@ -42,6 +42,16 @@ _CACHE_DEPENDENT_OPTIONS = (
     "cacheshow",
     "stepwise",
     "stepwise_skip",
+    "stepwise_reset",
+)
+
+# Inspection and interactive debugging flags need a single foreground pytest process.
+_PASSTHROUGH_BYPASS_OPTIONS = (
+    "collectonly",
+    "setupplan",
+    "setuponly",
+    "usepdb",
+    "trace",
 )
 
 
@@ -52,7 +62,12 @@ def orchestration_mode(config: LaneModeConfig) -> str | None:
     if has_custom_selection(invocation_args(config)):
         return None
     if any(
-        _option_enabled(config, name) for name in (*_CACHE_DEPENDENT_OPTIONS, "--lane")
+        _option_enabled(config, name)
+        for name in (
+            *_CACHE_DEPENDENT_OPTIONS,
+            *_PASSTHROUGH_BYPASS_OPTIONS,
+            "--lane",
+        )
     ):
         return None
     # Read pytest's parse, not raw argv: in "--tb short" the word "short" is no path.

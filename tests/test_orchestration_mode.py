@@ -101,6 +101,7 @@ def test_child_environment_variable_disables_orchestration() -> None:
         "newfirst",
         "stepwise",
         "stepwise_skip",
+        "stepwise_reset",
         "cacheclear",
         "cacheshow",
     ],
@@ -109,6 +110,23 @@ def test_options_that_need_the_cache_step_aside_wherever_they_were_set(
     parsed_option: str,
 ) -> None:
     # Lanes run with the cache plugin off, so these would crash every lane.
+    config = _FakeConfig(invocation_args=(".",), enabled_options=(parsed_option,))
+
+    with _without_child_env_var():
+        assert orchestration_mode(config) is None
+
+
+@pytest.mark.parametrize(
+    "parsed_option",
+    [
+        "collectonly",
+        "setupplan",
+        "setuponly",
+        "usepdb",
+        "trace",
+    ],
+)
+def test_inspection_and_debugging_options_step_aside(parsed_option: str) -> None:
     config = _FakeConfig(invocation_args=(".",), enabled_options=(parsed_option,))
 
     with _without_child_env_var():

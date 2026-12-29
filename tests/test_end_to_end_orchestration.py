@@ -605,3 +605,29 @@ def test_in_process_lane_keeps_subprocess_env_set_through_fixture_teardown(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert (tmp_path / "env_log.txt").read_text(encoding="utf-8") == "isolated|isolated"
+
+
+def test_collect_only_runs_plain_pytest_and_preserves_duration_cache(
+    tmp_path: Path,
+) -> None:
+    from pytest_lanes.durations import LaneRecord, duration_store_for_rootdir
+
+    _write_demo_project(tmp_path)
+    duration_store_for_rootdir(tmp_path).record({"io": LaneRecord(total=42.0)})
+
+    result = _run_pytest_in(tmp_path, extra_args=("--collect-only",))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lane Test Summary" not in result.stdout
+    assert "test_io_lane_runs" in result.stdout
+    assert "test_unit_lane_runs" in result.stdout
+    assert duration_store_for_rootdir(tmp_path).recorded_durations() == {"io": 42.0}
+
+
+def test_stepwise_reset_steps_aside_without_usage_error(tmp_path: Path) -> None:
+    _write_demo_project(tmp_path)
+
+    result = _run_pytest_in(tmp_path, extra_args=("--sw-reset",))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lane Test Summary" not in result.stdout
