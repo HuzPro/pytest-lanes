@@ -123,7 +123,6 @@ def _no_fallback_lane_config() -> LaneConfig:
 def test_apply_lane_filter_leaves_unclassifiable_items_unmarked_without_a_selection() -> (
     None
 ):
-    # Arrange: no fallback lane, and an item no lane classifies.
     config = _no_fallback_lane_config()
     root = Path("C:/repo")
     unclaimed_item = _ItemWithMarkers(
@@ -131,7 +130,6 @@ def test_apply_lane_filter_leaves_unclassifiable_items_unmarked_without_a_select
         nodeid="docs/examples/test_handler.py::t",
     )
 
-    # Act: advisory without a --lane selection; must not crash collection.
     apply_lane_filter(
         items=[unclaimed_item],
         rootpath=root,
@@ -140,14 +138,12 @@ def test_apply_lane_filter_leaves_unclassifiable_items_unmarked_without_a_select
         marker_factory=_MarkerStub,
     )
 
-    # Assert
     assert unclaimed_item.added_markers == []
 
 
 def test_apply_lane_filter_stays_loud_for_unclassifiable_items_under_a_selection() -> (
     None
 ):
-    # Arrange: same unclaimed item, but under an explicit lane selection.
     config = _no_fallback_lane_config()
     root = Path("C:/repo")
     unclaimed_item = _ItemWithMarkers(
@@ -155,7 +151,6 @@ def test_apply_lane_filter_stays_loud_for_unclassifiable_items_under_a_selection
         nodeid="docs/examples/test_handler.py::t",
     )
 
-    # Act / Assert: classifiers and subprocess paths disagree; stay loud.
     with pytest.raises(LookupError, match="docs/examples/test_handler.py"):
         apply_lane_filter(
             items=[unclaimed_item],

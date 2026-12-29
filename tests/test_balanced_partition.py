@@ -14,7 +14,6 @@ from pytest_lanes.durations import LaneRecord
 
 
 def test_pooling_keeps_the_slowest_recorded_seconds_for_a_duplicated_file() -> None:
-    # Arrange: one file measured in two lanes, slower in the second.
     records = {
         "alpha": LaneRecord(
             total=9.0,
@@ -26,10 +25,8 @@ def test_pooling_keeps_the_slowest_recorded_seconds_for_a_duplicated_file() -> N
         ),
     }
 
-    # Act
     lanes = balanced_partition(records, lane_count=2)
 
-    # Assert
     pooled = dict(entry for lane in lanes for entry in lane.files)
     assert pooled["pkg/test_shared.py"] == 8.0
     assert sorted(pooled) == [
@@ -40,16 +37,13 @@ def test_pooling_keeps_the_slowest_recorded_seconds_for_a_duplicated_file() -> N
 
 
 def test_partition_is_empty_when_fewer_than_two_files_were_recorded() -> None:
-    # Arrange: one lane with a single file, plus a totals-only v1 record.
     records = {
         "solo": LaneRecord(total=12.0, files=(("pkg/test_only.py", 12.0),)),
         "unmeasured": LaneRecord(total=30.0),
     }
 
-    # Act
     lanes = balanced_partition(records, lane_count=4)
 
-    # Assert: nothing to balance, and saying so beats inventing a split.
     assert lanes == ()
 
 
@@ -72,13 +66,10 @@ def _four_equal_directories() -> dict[str, LaneRecord]:
 
 
 def test_lanes_carry_roughly_equal_projected_seconds() -> None:
-    # Arrange: four directories of 10s each, two lanes to fill.
     records = _four_equal_directories()
 
-    # Act
     lanes = balanced_partition(records, lane_count=2)
 
-    # Assert
     assert len(lanes) == 2
     heaviest = max(lane.projected_seconds for lane in lanes)
     lightest = min(lane.projected_seconds for lane in lanes)
@@ -87,7 +78,6 @@ def test_lanes_carry_roughly_equal_projected_seconds() -> None:
 
 
 def test_partition_is_identical_for_the_same_records_in_a_different_order() -> None:
-    # Arrange: the same measurements, walked in a different dict/file order.
     forward = _four_equal_directories()
     shuffled = {
         "all": LaneRecord(
@@ -97,11 +87,9 @@ def test_partition_is_identical_for_the_same_records_in_a_different_order() -> N
         "empty": LaneRecord(total=1.0),
     }
 
-    # Act
     first = balanced_partition(forward, lane_count=2)
     second = balanced_partition(shuffled, lane_count=2)
 
-    # Assert: ordering must never leak into the result.
     assert first == balanced_partition(forward, lane_count=2)
     assert first == second
 
@@ -124,13 +112,10 @@ def _one_dominant_directory() -> dict[str, LaneRecord]:
 
 
 def test_oversized_directory_is_split_across_lanes_file_by_file() -> None:
-    # Arrange: one directory holds 70% of the measured time.
     records = _one_dominant_directory()
 
-    # Act
     lanes = balanced_partition(records, lane_count=3)
 
-    # Assert: the dominant directory is spread, and no lane runs away.
     lanes_holding_misc = [
         lane
         for lane in lanes
@@ -142,13 +127,10 @@ def test_oversized_directory_is_split_across_lanes_file_by_file() -> None:
 
 
 def test_small_directories_travel_whole_and_are_reported_for_prefix_matching() -> None:
-    # Arrange: two small directories beside one dominant directory.
     records = _one_dominant_directory()
 
-    # Act
     lanes = balanced_partition(records, lane_count=3)
 
-    # Assert: whole directories claim by prefix; the split one cannot.
     whole = {directory for lane in lanes for directory in lane.whole_directories}
     assert whole == {"alpha", "beta"}
     for lane in lanes:
@@ -163,7 +145,6 @@ def test_small_directories_travel_whole_and_are_reported_for_prefix_matching() -
 
 
 def test_lane_is_named_after_its_heaviest_directory() -> None:
-    # Arrange: one lane will hold both directories.
     records = {
         "mixed": LaneRecord(
             total=35.0,
@@ -174,15 +155,12 @@ def test_lane_is_named_after_its_heaviest_directory() -> None:
         )
     }
 
-    # Act
     lanes = balanced_partition(records, lane_count=1)
 
-    # Assert
     assert [lane.name for lane in lanes] == ["heavy_suite"]
 
 
 def test_lane_names_are_sanitized_into_marker_safe_tokens() -> None:
-    # Arrange: directory names a pytest marker expression cannot hold.
     records = {
         "odd": LaneRecord(
             total=20.0,
@@ -193,15 +171,12 @@ def test_lane_names_are_sanitized_into_marker_safe_tokens() -> None:
         )
     }
 
-    # Act
     lanes = balanced_partition(records, lane_count=2)
 
-    # Assert: names are usable verbatim as markers and INI section names.
     assert [lane.name for lane in lanes] == ["api_v2_beta", "lane_2fa"]
 
 
 def test_colliding_lane_names_are_numbered_and_never_shadow_the_rest_lane() -> None:
-    # Arrange: two directories share a basename, a third is called "rest".
     records = {
         "twins": LaneRecord(
             total=54.0,
@@ -213,15 +188,12 @@ def test_colliding_lane_names_are_numbered_and_never_shadow_the_rest_lane() -> N
         )
     }
 
-    # Act
     lanes = balanced_partition(records, lane_count=3)
 
-    # Assert: numbering follows projected seconds; "rest" stays reserved.
     assert [lane.name for lane in lanes] == ["checkout", "checkout_2", "rest_2"]
 
 
 def test_lanes_are_dropped_rather_than_returned_empty() -> None:
-    # Arrange: seven directories of 10s each, eight lanes asked for.
     files = tuple((f"dir_{index}/test_one.py", 10.0) for index in range(1, 7))
     records = {
         "spread": LaneRecord(
@@ -234,19 +206,15 @@ def test_lanes_are_dropped_rather_than_returned_empty() -> None:
         )
     }
 
-    # Act
     lanes = balanced_partition(records, lane_count=8)
 
-    # Assert: a declared lane that collects nothing fails the run.
     assert len(lanes) == 7
     assert all(lane.files for lane in lanes)
 
 
 def test_nothing_is_printed_when_there_is_no_partition_to_suggest() -> None:
-    # Arrange / Act
     suggestion = format_balanced_suggestion(())
 
-    # Assert: an empty INI block would read as advice; silence does not.
     assert suggestion == ""
 
 
@@ -271,10 +239,8 @@ def _two_balanced_lanes() -> tuple[BalancedLane, ...]:
 
 
 def test_header_says_where_the_numbers_came_from_and_what_a_lane_costs() -> None:
-    # Arrange / Act
     suggestion = format_balanced_suggestion(_two_balanced_lanes())
 
-    # Assert: the header says measured, stale-able, and startup is re-paid.
     assert "recorded" in suggestion
     assert "62.3s across 3 files" in suggestion
     assert "startup" in suggestion
@@ -282,27 +248,21 @@ def test_header_says_where_the_numbers_came_from_and_what_a_lane_costs() -> None
 
 
 def test_balanced_suggestion_is_ascii_for_legacy_windows_consoles() -> None:
-    # Arrange / Act
     suggestion = format_balanced_suggestion(_two_balanced_lanes())
 
-    # Assert
     assert suggestion.isascii()
 
 
 def test_header_warns_that_shared_service_tests_must_stay_in_one_lane() -> None:
-    # Arrange / Act
     suggestion = format_balanced_suggestion(_two_balanced_lanes())
 
-    # Assert: the balancer sees durations only, not shared-service coupling.
     assert "shared external service" in suggestion
     assert "same lane" in suggestion
 
 
 def test_every_lane_is_declared_as_a_marker_and_listed_in_the_index() -> None:
-    # Arrange / Act
     suggestion = format_balanced_suggestion(_two_balanced_lanes())
 
-    # Assert: heaviest lane launches first, catch-all last.
     assert "markers =\n" in suggestion
     assert "    checkout: " in suggestion
     assert "    billing: " in suggestion
@@ -312,10 +272,8 @@ def test_every_lane_is_declared_as_a_marker_and_listed_in_the_index() -> None:
 
 
 def test_lane_section_carries_its_projection_paths_and_divisible_assertion() -> None:
-    # Arrange / Act
     suggestion = format_balanced_suggestion(_two_balanced_lanes())
 
-    # Assert: directories claim by prefix, split files by name; subprocess_paths mirrors both.
     assert "[pytest-lanes:checkout]" in suggestion
     assert "# projected: 42.3s" in suggestion
     assert "marker = checkout" in suggestion
@@ -330,10 +288,8 @@ def test_lane_section_carries_its_projection_paths_and_divisible_assertion() -> 
 
 
 def test_rest_lane_catches_tests_added_since_the_durations_were_recorded() -> None:
-    # Arrange / Act
     suggestion = format_balanced_suggestion(_two_balanced_lanes())
 
-    # Assert: an empty catch-all is success, not a failed run.
     assert "[pytest-lanes:rest]" in suggestion
     assert "marker = rest" in suggestion
     assert "classifier_fallback = true" in suggestion
@@ -344,16 +300,13 @@ def test_rest_lane_catches_tests_added_since_the_durations_were_recorded() -> No
 def test_printed_block_is_lane_configuration_the_loader_accepts(
     tmp_path: Path,
 ) -> None:
-    # Arrange: paste the suggestion into a pytest.ini, as a user would.
     ini_path = tmp_path / "pytest.ini"
     ini_path.write_text(
         format_balanced_suggestion(_two_balanced_lanes()) + "\n", encoding="utf-8"
     )
 
-    # Act
     config = load_lane_config(ini_path)
 
-    # Assert: "paste-ready" has to mean it loads, markers and all.
     assert [lane.name for lane in config.lanes] == ["checkout", "billing", "rest"]
     assert config.subprocess_order_standard == ("checkout", "billing", "rest")
     checkout = config.lane_by_name("checkout")
