@@ -86,3 +86,32 @@ def test_passthrough_keeps_an_empty_option_value() -> None:
     args = ("--cov=.", "--cov-report", "")
 
     assert passthrough_args_for_lanes(args) == args
+
+
+@pytest.mark.parametrize(
+    "option_pair",
+    [
+        ("--rootdir", "."),
+        ("--confcutdir", "."),
+        ("--basetemp", "./"),
+        ("--cov", "."),
+        ("-c", "."),
+        ("-vc", "."),
+        ("--cov-config", "."),
+    ],
+)
+def test_passthrough_keeps_dot_when_it_is_an_option_value(
+    option_pair: tuple[str, str],
+) -> None:
+    args = (".", *option_pair, "-q", "./")
+
+    assert passthrough_args_for_lanes(args) == (*option_pair, "-q")
+
+
+def test_passthrough_drops_positional_dot_after_optional_cov_followed_by_flag() -> None:
+    assert passthrough_args_for_lanes(("--cov", "-q", ".")) == ("--cov", "-q")
+    assert passthrough_args_for_lanes(("--cov", "-c", ".", ".")) == (
+        "--cov",
+        "-c",
+        ".",
+    )

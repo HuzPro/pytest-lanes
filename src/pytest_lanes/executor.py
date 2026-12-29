@@ -25,6 +25,7 @@ from pytest_lanes.constants import (
     SHOW_LANE_OUTPUT_ENV,
     TEST_ORCHESTRATION_CHILD_ENV,
     env_flag_enabled,
+    lane_filename_token,
 )
 from pytest_lanes.durations import (
     DurationStore,
@@ -72,15 +73,16 @@ def run_lane_commands(
     shard_parents: Mapping[str, str] | None = None,
     reproduce_overrides: Mapping[str, tuple[str, ...]] | None = None,
     show_lane_output: bool = False,
+    report_args: tuple[str, ...] | None = None,
 ) -> int:
     start_wall = time.perf_counter()
-    # The env var predates the flag; CI jobs use it without changing the command.
     show_lane_output = show_lane_output or env_flag_enabled(SHOW_LANE_OUTPUT_ENV)
     reports_dir = Path(tempfile.mkdtemp(prefix="pytest-lanes-reports-"))
     durations_dir = Path(tempfile.mkdtemp(prefix="pytest-lanes-durations-"))
     runs: list[_LaneRun] = []
+    report_exit_code = 0
     try:
-        _run_lanes(
+        report_exit_code = _run_lanes(
             commands,
             runs,
             max_workers=max_workers,
@@ -92,6 +94,7 @@ def run_lane_commands(
             shard_parents=shard_parents,
             reproduce_overrides=reproduce_overrides,
             show_lane_output=show_lane_output,
+            report_args=report_args,
             start_wall=start_wall,
         )
     finally:
@@ -99,7 +102,10 @@ def run_lane_commands(
         shutil.rmtree(reports_dir, ignore_errors=True)
         shutil.rmtree(durations_dir, ignore_errors=True)
 
-    return _run_exit_code(runs, expected_lane_count=len(commands))
+    return max(
+        _run_exit_code(runs, expected_lane_count=len(commands)),
+        report_exit_code,
+    )
 
 
 def _run_lanes(
@@ -113,9 +119,12 @@ def _run_lanes(
     shard_parents: Mapping[str, str] | None,
     reproduce_overrides: Mapping[str, tuple[str, ...]] | None,
     show_lane_output: bool,
+    report_args: tuple[str, ...] | None,
     start_wall: float,
-) -> None:
-    commands, report_plan = prepare_lane_reports(commands, staging_dir=reports_dir)
+) -> int:
+    commands, report_plan = prepare_lane_reports(
+        commands, staging_dir=reports_dir, effective_args=report_args
+    )
     recorded_durations = store.recorded_durations()
     reporter = LaneProgressReporter(expected_durations=recorded_durations)
     reporter.register_lanes(
@@ -153,7 +162,9 @@ def _run_lanes(
     unreported_lanes = _mark_unreported_lanes(reporter, runs, commands)
     _print_lane_outputs(reporter, show_lane_output)
 
-    aggregate_lane_reports(report_plan, [command.name for command in commands])
+    report_exit_code = aggregate_lane_reports(
+        report_plan, [command.name for command in commands]
+    )
 
     wall_seconds = time.perf_counter() - start_wall
     context.presenter.print_summary(wall_seconds=wall_seconds)
@@ -165,6 +176,7 @@ def _run_lanes(
         shard_parents=shard_parents,
         unreported_lanes=unreported_lanes,
     )
+    return report_exit_code
 
 
 def _run_exit_code(runs: Sequence[_LaneRun], expected_lane_count: int) -> int:
@@ -211,6 +223,10 @@ def _mark_unreported_lanes(
     return unreported
 
 
+def _duration_sidecar_path(durations_dir: Path, lane_name: str) -> Path:
+    return durations_dir / f"{lane_filename_token(lane_name)}.json"
+
+
 def _record_run_durations(
     reporter: LaneProgressReporter,
     store: DurationStore,
@@ -231,7 +247,9 @@ def _record_run_durations(
             continue
         if result["duration"] <= 0:
             continue
-        measured = lane_record_from_file(durations_dir / f"{result['name']}.json")
+        measured = lane_record_from_file(
+            _duration_sidecar_path(durations_dir, result["name"])
+        )
         parent = parents.get(result["name"])
         if parent is not None:
             shard_measurements.setdefault(parent, []).append(measured)
@@ -334,7 +352,9 @@ def _spawn_lane_subprocess(
 ) -> subprocess.Popen[str]:
     env = os.environ.copy()
     env[TEST_ORCHESTRATION_CHILD_ENV] = ENV_ENABLED
-    env[CHILD_DURATIONS_OUT_ENV] = str(durations_dir / f"{command.name}.json")
+    env[CHILD_DURATIONS_OUT_ENV] = str(
+        _duration_sidecar_path(durations_dir, command.name)
+    )
     for key, value in command.env_set:
         env[key] = value
     return subprocess.Popen(

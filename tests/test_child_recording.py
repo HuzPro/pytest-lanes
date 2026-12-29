@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from pytest_lanes.recording import ChildRunRecorder
 
 
@@ -69,3 +71,37 @@ def test_recorder_writes_zero_costs_when_no_tests_ran(tmp_path: Path) -> None:
     assert written["startup"] == 0.0
     assert written["collect"] == 0.5
     assert written["files"] == {}
+
+
+def test_first_setup_report_is_not_double_counted_into_first_file(
+    tmp_path: Path,
+) -> None:
+    recorder = _recorder_with_scripted_clock(tmp_path, [0.0, 0.5, 5.5, 8.0])
+    recorder.mark_session_start()
+    recorder.mark_collection_finished()
+    recorder.mark_test_started()
+
+    recorder.add_report_duration("db/test_a.py::test_1", 5.0, when="setup")
+    recorder.add_report_duration("db/test_a.py::test_1", 0.2, when="call")
+    recorder.add_report_duration("db/test_a.py::test_1", 0.05, when="teardown")
+    recorder.add_report_duration("db/test_a.py::test_2", 0.3, when="setup")
+    recorder.add_report_duration("db/test_a.py::test_2", 0.4, when="call")
+    recorder.write()
+
+    written = json.loads((tmp_path / "lane.json").read_text(encoding="utf-8"))
+    assert written["startup"] == 5.0
+    assert written["files"]["db/test_a.py"] == pytest.approx(0.95)
+
+
+def test_setup_duration_is_kept_when_startup_was_not_measured(tmp_path: Path) -> None:
+    recorder = _recorder_with_scripted_clock(tmp_path, [0.0, 0.5, 3.0])
+    recorder.mark_session_start()
+    recorder.mark_collection_finished()
+
+    recorder.add_report_duration("db/test_a.py::test_1", 1.2, when="setup")
+    recorder.add_report_duration("db/test_a.py::test_1", 0.3, when="call")
+    recorder.write()
+
+    written = json.loads((tmp_path / "lane.json").read_text(encoding="utf-8"))
+    assert written["startup"] == 0.0
+    assert written["files"]["db/test_a.py"] == pytest.approx(1.5)

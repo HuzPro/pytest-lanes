@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.3.3 - 2026-12-29
+
+- **Fixed: Rich display crashed with `MarkupError` on brackets in test IDs,
+  lane names, or streamed output.** Dynamic lane names, reproduce commands,
+  and failed test IDs (such as `test_route[/users]` or `[b]`) are now escaped
+  for Rich markup, and streamed lane output prints with markup and
+  highlighting disabled.
+- **Fixed: fixture setup and teardown errors disappeared from the summary.**
+  `ERROR` lines from pytest's short test summary now appear under `Failed
+  tests`, summary parsing anchors to pytest's own summary line (ignoring
+  arbitrary stdout like `"2 passed"`), and `error`/`errors` counts roll into
+  the failed totals.
+- **Fixed: session fixture spin-up was misattributed to the first test file.**
+  Child run recording now marks startup after fixture setup completes and
+  omits the first setup report from file #1's duration so `startup` reflects
+  fixture spin-up without double counting.
+- **Fixed: `--collect-only`, `--setup-plan`, `--setup-only`, `--pdb`,
+  `--trace`, and `--sw-reset` ran under lane orchestration.** These modes now
+  step aside to plain pytest so collection output is shown, duration caches
+  are preserved, and `--sw-reset` no longer exits 4.
+- **Fixed: coverage and JUnit staging gaps.** Options set via `addopts` or
+  `PYTEST_ADDOPTS` are now staged per lane; bare `--cov=src` defaults to a
+  combined terminal report while explicit `--cov-report=` still suppresses
+  reports; repeated `--junitxml` uses the last value and empty `--junitxml=`
+  is treated as disabled; `--cov-config`, `--cov-append`, and
+  `--cov-fail-under` are forwarded and enforced on the combined parent
+  coverage report instead of failing partial single-lane coverage.
+- **Fixed: `%` characters in INI configs crashed config loading.** INI files
+  are now parsed with `interpolation=None`, allowing `%` in markers,
+  `log_format`, and URL-encoded `subprocess_env_set` values.
+- **Fixed: `.` option values were stripped from lane passthrough args.**
+  `--rootdir .`, `--confcutdir .`, `--basetemp .`, `--cov .`, and `-c .` now
+  keep their value while positional `.` / `./` targets are still dropped.
+- **Fixed: several edge-case bugs.** `subprocess_env_set` now remains active
+  through fixture teardown in `--lane=` in-process runs; duplicate lane names
+  in `lanes` or subprocess orders are rejected at config load time; duration
+  sidecar filenames sanitize Windows-unsafe characters; Windows backslashes
+  and leading `./` normalize in classifier and `--lane-def` paths; explicit
+  `pytest -c <file>` is honored before default config discovery; ad-hoc lane
+  children (`--lane-def` / `--lanes-auto`) ignore on-disk `[pytest-lanes]`
+  configs; shard planning guards zero-duration cuts and includes lane/other
+  ignores in shard 2 reproduce hints; `--lanes-suggest` avoids colliding with
+  an `other/` directory, sanitizes hyphenated directory names into valid
+  markers, and skips uncollected directories when scanning `conftest.py`.
+- **Typing, CI, and release housekeeping.** Added Python 3.14 support,
+  `mypy` checks in CI (`dev` extra), `RELEASING.md`, updated GitHub Actions
+  to `checkout@v7` and `setup-python@v7`, and resolved `tomllib`/`tomli`
+  typing across Python 3.10+.
+
 ## 0.3.2 - 2026-12-24
 
 - **Fixed: a run could hang forever** when a lane printed bytes the console

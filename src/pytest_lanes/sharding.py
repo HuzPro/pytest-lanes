@@ -170,10 +170,9 @@ def plan_shards(
                     f"pytest --lane={spec.name}",
                     "pytest "
                     + " ".join(
-                        [
-                            *spec.subprocess_paths,
-                            *(f"--ignore={path}" for path in first_shard_files),
-                        ]
+                        lane_selection_args(
+                            spec, lane_config, extra_ignores=first_shard_files
+                        )
                     ),
                 ),
             ),
@@ -226,7 +225,10 @@ def _choose_cut(
 
     first_seconds = total_seconds(kept_first)
     second_seconds = total_seconds(kept_second)
-    imbalance = abs(first_seconds - second_seconds) / max(first_seconds, second_seconds)
+    max_seconds = max(first_seconds, second_seconds)
+    if max_seconds == 0:
+        return kept_first, kept_second, ""
+    imbalance = abs(first_seconds - second_seconds) / max_seconds
     if imbalance <= SHARD_REBALANCE_IMBALANCE_RATIO:
         return kept_first, kept_second, ""
 

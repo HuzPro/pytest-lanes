@@ -69,3 +69,17 @@ def test_bearing_subdirectories(rootpath: Path) -> tuple[Path, ...]:
         and is_lane_candidate_directory(directory)
         and contains_test_files(directory)
     )
+
+
+def conftest_files_under(directory: Path) -> tuple[Path, ...]:
+    """Every ``conftest.py`` under ``directory``, skipping uncollected dirs."""
+    found: list[Path] = []
+    for current, subdirectories, filenames in os.walk(directory):
+        subdirectories[:] = sorted(
+            name
+            for name in subdirectories
+            if not _is_never_collected(Path(current) / name)
+        )
+        if "conftest.py" in filenames:
+            found.append(Path(current) / "conftest.py")
+    return tuple(sorted(found))

@@ -28,22 +28,34 @@ class JunitMergeError(Exception):
 
 
 def junit_target_path(args: tuple[str, ...]) -> str | None:
+    target: str | None = None
+    skip_next = False
     for token_index, arg in enumerate(args):
+        if skip_next:
+            skip_next = False
+            continue
         flag = _matched_junit_flag(arg)
         if flag is None:
             continue
         if arg == flag:
-            return _value_after(args, token_index)
-        return arg[len(flag) + len(_VALUE_SEPARATOR) :]
-    return None
+            target = _value_after(args, token_index)
+            skip_next = target is not None
+        else:
+            target = arg[len(flag) + len(_VALUE_SEPARATOR) :]
+    return target or None
 
 
 def args_with_lane_junit_path(
-    args: tuple[str, ...], lane_name: str, staging_dir: Path
+    args: tuple[str, ...],
+    lane_name: str,
+    staging_dir: Path,
+    *,
+    append_if_missing: bool = False,
 ) -> tuple[str, ...]:
     staged = lane_junit_path(lane_name, staging_dir)
     redirected: list[str] = []
     skip_value_token = False
+    replaced = False
     for token_index, arg in enumerate(args):
         if skip_value_token:
             skip_value_token = False
@@ -54,7 +66,10 @@ def args_with_lane_junit_path(
             continue
         # The "=" form: one token per flag, no shell quoting question.
         redirected.append(f"{flag}{_VALUE_SEPARATOR}{staged}")
+        replaced = True
         skip_value_token = arg == flag and _value_after(args, token_index) is not None
+    if append_if_missing and not replaced:
+        redirected.append(f"{JUNIT_FLAGS[0]}{_VALUE_SEPARATOR}{staged}")
     return tuple(redirected)
 
 

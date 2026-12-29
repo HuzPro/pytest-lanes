@@ -219,3 +219,32 @@ def test_class_base_name_promotes_unit_test_into_postgres_lane() -> None:
     # Class-based assignment wins regardless of file path.
     spec = lane_for_item(item, _ROOT, _CONFIG)
     assert spec.name == "postgres"
+
+
+def test_windows_backslashes_and_dot_slash_in_classifier_rules_still_match() -> None:
+    config = LaneConfig(
+        lanes=(
+            LaneSpec(
+                name="exact",
+                marker="unit",
+                classifier_paths=(r".\app\tests\test_exact.py",),
+            ),
+            LaneSpec(
+                name="prefix",
+                marker="unit",
+                classifier_path_prefixes=(r".\services\db\\",),
+            ),
+            LaneSpec(name="other", marker="unit", classifier_fallback=True),
+        )
+    )
+    exact_item = _FakeItem(
+        path=_ROOT / "app" / "tests" / "test_exact.py",
+        nodeid="app/tests/test_exact.py::test_one",
+    )
+    prefix_item = _FakeItem(
+        path=_ROOT / "services" / "db" / "test_query.py",
+        nodeid="services/db/test_query.py::test_one",
+    )
+
+    assert lane_for_item(exact_item, _ROOT, config).name == "exact"
+    assert lane_for_item(prefix_item, _ROOT, config).name == "prefix"

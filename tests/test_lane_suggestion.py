@@ -182,3 +182,62 @@ def test_no_split_advice_without_at_least_two_recorded_files() -> None:
     records = {"db": LaneRecord(total=30.0, files=(("db/test_a.py", 30.0),))}
 
     assert format_split_advice(records) == ""
+
+
+def test_suggestion_avoids_colliding_with_an_existing_other_directory(
+    tmp_path: Path,
+) -> None:
+    from pytest_lanes.config import load_lane_config
+
+    _write_test_file(tmp_path / "other")
+    _write_test_file(tmp_path / "unit_tests")
+
+    suggestion = format_lane_suggestion(scan_project(tmp_path))
+    ini_path = tmp_path / "pytest.ini"
+    ini_path.write_text(suggestion + "\n", encoding="utf-8")
+
+    config = load_lane_config(ini_path)
+    fallback = config.fallback_lane()
+    assert fallback is not None
+    assert fallback.name != "other"
+    assert config.lane_by_name("other") is not None
+
+
+def test_suggestion_sanitizes_hyphenated_directory_names_for_markers(
+    tmp_path: Path,
+) -> None:
+    from pytest_lanes.config import load_lane_config
+
+    _write_test_file(tmp_path / "api-tests")
+    _write_test_file(tmp_path / "db-tests")
+
+    suggestion = format_lane_suggestion(scan_project(tmp_path))
+    ini_path = tmp_path / "pytest.ini"
+    ini_path.write_text(suggestion + "\n", encoding="utf-8")
+
+    config = load_lane_config(ini_path)
+    api = config.lane_by_name("api_tests")
+    assert api is not None
+    assert api.marker.isidentifier()
+    assert api.classifier_path_prefixes == ("api-tests/",)
+    assert api.subprocess_paths == ("api-tests",)
+
+
+def test_scan_prunes_node_modules_and_virtualenvs_when_searching_conftest(
+    tmp_path: Path,
+) -> None:
+    _write_test_file(tmp_path / "app_tests")
+    _write_test_file(tmp_path / "unit_tests")
+    nested_nm = tmp_path / "app_tests" / "node_modules" / "pkg"
+    nested_nm.mkdir(parents=True)
+    (nested_nm / "conftest.py").write_text(_CONFTEST_WITH_INFRA, encoding="utf-8")
+    nested_venv = tmp_path / "app_tests" / "myenv"
+    nested_venv.mkdir(parents=True)
+    (nested_venv / "pyvenv.cfg").write_text("home = x\n", encoding="utf-8")
+    (nested_venv / "conftest.py").write_text(_CONFTEST_WITH_INFRA, encoding="utf-8")
+
+    scan = scan_project(tmp_path)
+    by_name = {directory.name: directory for directory in scan.directories}
+
+    assert by_name["app_tests"].infrastructure_imports == ()
+    assert by_name["app_tests"].scoped_fixtures == ()

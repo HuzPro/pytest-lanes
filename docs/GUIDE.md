@@ -654,7 +654,7 @@ boundaries. Lanes parallelize on one machine along infrastructure
 boundaries. They compose: shard in CI, lanes within each node.
 
 **Does it work on Windows?**
-Yes. CI-tested on Windows and Linux (Python 3.10-3.13). No `fork()`, no
+Yes. CI-tested on Windows and Linux (Python 3.10-3.14). No `fork()`, no
 POSIX-only process management.
 
 **How many CPU cores do I need?**

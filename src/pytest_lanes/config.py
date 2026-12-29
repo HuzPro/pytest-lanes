@@ -71,7 +71,7 @@ class LaneConfig:
 
 
 def load_lane_config(ini_path: Path) -> LaneConfig:
-    parser = configparser.ConfigParser()
+    parser = configparser.ConfigParser(interpolation=None)
     parser.read(ini_path, encoding="utf-8")
 
     if not parser.has_section("pytest-lanes"):
@@ -83,6 +83,7 @@ def load_lane_config(ini_path: Path) -> LaneConfig:
     lane_names = _tokens(parser.get("pytest-lanes", "lanes", fallback=""))
     if not lane_names:
         raise LaneConfigError("[pytest-lanes].lanes must declare at least one lane.")
+    validate_unique_lane_names(lane_names, "[pytest-lanes].lanes")
 
     lanes = tuple(_parse_lane(parser, name, declared_markers) for name in lane_names)
 
@@ -284,12 +285,27 @@ def validate_ignore_other_lanes_uniqueness(lanes: tuple[LaneSpec, ...]) -> None:
         )
 
 
+def validate_unique_lane_names(names: tuple[str, ...], field_name: str) -> None:
+    """Reject duplicate lane names in a lane declaration or subprocess order."""
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for name in names:
+        if name in seen and name not in duplicates:
+            duplicates.append(name)
+        seen.add(name)
+    if duplicates:
+        raise LaneConfigError(
+            f"{field_name} contains duplicate lane name(s): {', '.join(duplicates)}."
+        )
+
+
 def validate_subprocess_order_names(
     order: tuple[str, ...],
     lane_names: tuple[str, ...],
     field_name: str,
 ) -> None:
     """Reject a subprocess ordering that names a lane the config never declared."""
+    validate_unique_lane_names(order, field_name)
     known = set(lane_names)
     for name in order:
         if name not in known:

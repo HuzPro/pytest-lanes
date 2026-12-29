@@ -738,3 +738,38 @@ def test_loader_reports_unparsable_toml_as_a_lane_config_error(tmp_path: Path) -
 
     with pytest.raises(LaneConfigError, match="pyproject.toml"):
         load_lane_config_from_pyproject(pyproject)
+
+
+@pytest.mark.parametrize(
+    ("lanes_toml", "std_toml", "full_toml", "field_match"),
+    [
+        ('["other", "other"]', '["other"]', "[]", "lanes"),
+        ('["other"]', '["other", "other"]', "[]", "subprocess_order_standard"),
+        ('["other"]', '["other"]', '["other", "other"]', "subprocess_order_full"),
+    ],
+)
+def test_loader_rejects_duplicate_lane_names(
+    tmp_path: Path,
+    lanes_toml: str,
+    std_toml: str,
+    full_toml: str,
+    field_match: str,
+) -> None:
+    pyproject = _write_pyproject(
+        tmp_path,
+        f"""
+[tool.pytest.ini_options]
+markers = ["unit: unit tests"]
+
+[tool.pytest-lanes]
+lanes = {lanes_toml}
+subprocess_order_standard = {std_toml}
+subprocess_order_full = {full_toml}
+
+[tool.pytest-lanes.lane.other]
+marker = "unit"
+""",
+    )
+
+    with pytest.raises(LaneConfigError, match=f"{field_match}.*duplicate"):
+        load_lane_config_from_pyproject(pyproject)

@@ -140,6 +140,52 @@ def test_discovery_skips_a_pyproject_without_a_lanes_table(tmp_path: Path) -> No
     assert config.lane_by_name("other") is not None
 
 
+def test_discovery_handles_percent_signs_in_ini_files(tmp_path: Path) -> None:
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\n"
+        "log_format = %(asctime)s %(message)s\n"
+        "markers =\n"
+        "\tunit: 100% unit\n\n"
+        "[pytest-lanes]\n"
+        "lanes = other\n\n"
+        "[pytest-lanes:other]\n"
+        "marker = unit\n"
+        "subprocess_env_set = DSN=postgres://u:p%40ss@h/db\n",
+        encoding="utf-8",
+    )
+
+    config = discover_lane_config(tmp_path)
+
+    assert config is not None
+    assert config.lane_by_name("other") is not None
+
+
+def test_discovery_prefers_explicit_inipath_before_default_order(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pytest.ini").write_text(_MINIMAL_LANES_BODY, encoding="utf-8")
+    custom = tmp_path / "custom.ini"
+    custom.write_text(
+        _MINIMAL_LANES_BODY.replace("other", "custom_lane"), encoding="utf-8"
+    )
+
+    config = discover_lane_config(tmp_path, inipath=custom)
+
+    assert config is not None
+    assert config.lane_by_name("custom_lane") is not None
+    assert config.lane_by_name("other") is None
+
+
+def test_discovery_supports_explicit_custom_toml_inipath(tmp_path: Path) -> None:
+    custom = tmp_path / "lanes.toml"
+    custom.write_text(_PYPROJECT_LANES_BODY, encoding="utf-8")
+
+    config = discover_lane_config(tmp_path, inipath=custom)
+
+    assert config is not None
+    assert config.lane_by_name("from_pyproject") is not None
+
+
 class _FakeConfig:
     def __init__(
         self, rootpath: Path, invocation_args: tuple[str, ...] = (".",)

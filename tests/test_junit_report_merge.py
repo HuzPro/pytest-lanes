@@ -56,6 +56,30 @@ def test_junit_target_path_accepts_the_hyphenated_junit_xml_spelling() -> None:
     assert junit_target_path(("--junit-xml=report.xml",)) == "report.xml"
 
 
+def test_junit_target_path_uses_the_last_value_when_repeated() -> None:
+    assert (
+        junit_target_path(("--junitxml=first.xml", "--junitxml", "second.xml"))
+        == "second.xml"
+    )
+
+
+def test_junit_target_path_treats_empty_value_as_disabled() -> None:
+    assert junit_target_path(("--junitxml=",)) is None
+    assert junit_target_path(("--junitxml", "")) is None
+    assert junit_target_path(("--junitxml=first.xml", "--junitxml=")) is None
+
+
+def test_lane_args_can_append_staged_junit_flag_when_coming_from_addopts(
+    tmp_path: Path,
+) -> None:
+    redirected = args_with_lane_junit_path(
+        ("-q", "tests/"), "postgres", tmp_path, append_if_missing=True
+    )
+
+    staged = lane_junit_path("postgres", tmp_path)
+    assert redirected == ("-q", "tests/", f"--junitxml={staged}")
+
+
 def test_lane_junit_path_stages_one_xml_file_per_lane(tmp_path: Path) -> None:
     staged = lane_junit_path("postgres", tmp_path)
 

@@ -2,7 +2,20 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
+
+_DEFAULT_LANE_NAME = "lane"
+
+
+def marker_safe_name(raw_name: str) -> str:
+    """Turn a directory name into a valid pytest marker identifier."""
+    token = re.sub(r"[^a-zA-Z0-9_]+", "_", raw_name).strip("_")
+    if not token:
+        return _DEFAULT_LANE_NAME
+    if token[0].isdigit():
+        return f"{_DEFAULT_LANE_NAME}_{token}"
+    return token
 
 
 def markers_block(lane_names: Sequence[str], origin: str) -> list[str]:
