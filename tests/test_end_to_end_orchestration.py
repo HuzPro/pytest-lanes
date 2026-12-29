@@ -631,3 +631,145 @@ def test_stepwise_reset_steps_aside_without_usage_error(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Lane Test Summary" not in result.stdout
+
+
+@pytest.mark.skipif(
+    find_spec("pytest_cov") is None, reason="requires pytest-cov installed"
+)
+def test_addopts_junit_and_coverage_are_staged_without_colliding(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "addopts_report.xml"
+    cov_xml = tmp_path / "addopts_cov.xml"
+    ini = _PROJECT_INI.format(extra_index_lines="").replace(
+        "[pytest]\n",
+        f"[pytest]\naddopts = --cov=. --cov-report=xml:{cov_xml.name} --junitxml={report.name}\n",
+    )
+    (tmp_path / "pytest.ini").write_text(ini, encoding="utf-8")
+    _write_test_directories(tmp_path)
+
+    result = _run_pytest_in(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "DataError" not in result.stdout
+    document = ElementTree.parse(report).getroot()
+    recorded = {case.get("name") for case in document.iter("testcase")}
+    assert recorded == {"test_io_lane_runs", "test_unit_lane_runs"}
+    assert cov_xml.exists()
+    measured = ElementTree.parse(cov_xml).getroot()
+    names = " ".join(el.get("filename", "") for el in measured.iter("class"))
+    assert "test_io.py" in names
+    assert "test_unit.py" in names
+
+
+@pytest.mark.skipif(
+    find_spec("pytest_cov") is None, reason="requires pytest-cov installed"
+)
+def test_bare_cov_emits_terminal_report_and_enforces_combined_fail_under(
+    tmp_path: Path,
+) -> None:
+    _write_demo_project(tmp_path)
+    (tmp_path / "sample_pkg.py").write_text(
+        "def part_io():\n    return 1\n\ndef part_unit():\n    return 2\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "io_tests" / "test_io.py").write_text(
+        "import sample_pkg\n"
+        "def test_io_lane_runs():\n"
+        "    assert sample_pkg.part_io() == 1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "unit_tests" / "test_unit.py").write_text(
+        "import sample_pkg\n"
+        "def test_unit_lane_runs():\n"
+        "    assert sample_pkg.part_unit() == 2\n",
+        encoding="utf-8",
+    )
+
+    # Each lane covers only 50% of sample_pkg, but together they cover 100%.
+    passing = _run_pytest_in(
+        tmp_path, extra_args=("--cov=sample_pkg", "--cov-fail-under=90")
+    )
+    assert passing.returncode == 0, passing.stdout + passing.stderr
+    assert "sample_pkg.py" in passing.stdout
+    assert "100%" in passing.stdout
+
+    # Add an uncovered function so combined coverage drops below 90%.
+    (tmp_path / "sample_pkg.py").write_text(
+        "def part_io():\n"
+        "    return 1\n"
+        "\n"
+        "def part_unit():\n"
+        "    return 2\n"
+        "\n"
+        "def uncovered():\n"
+        "    return 3\n",
+        encoding="utf-8",
+    )
+    failing = _run_pytest_in(
+        tmp_path, extra_args=("--cov=sample_pkg", "--cov-fail-under=90")
+    )
+    assert failing.returncode != 0
+    assert "fail-under" in failing.stdout
+
+
+def test_empty_junitxml_is_disabled_and_repeated_junitxml_uses_last_path(
+    tmp_path: Path,
+) -> None:
+    _write_demo_project(tmp_path)
+    first = tmp_path / "first.xml"
+    second = tmp_path / "second.xml"
+
+    disabled = _run_pytest_in(tmp_path, extra_args=("--junitxml=",))
+    assert disabled.returncode == 0, disabled.stdout + disabled.stderr
+
+    repeated = _run_pytest_in(
+        tmp_path, extra_args=(f"--junitxml={first}", f"--junitxml={second}")
+    )
+    assert repeated.returncode == 0, repeated.stdout + repeated.stderr
+    assert not first.exists()
+    assert second.exists()
+    document = ElementTree.parse(second).getroot()
+    assert int(document.get("tests", "0")) == 2
+
+
+@pytest.mark.skipif(
+    find_spec("pytest_cov") is None, reason="requires pytest-cov installed"
+)
+def test_cov_config_and_pytest_addopts_are_forwarded_and_staged(
+    tmp_path: Path,
+) -> None:
+    _write_demo_project(tmp_path)
+    custom_rc = tmp_path / "custom.coveragerc"
+    custom_rc.write_text("[run]\ndata_file = .coverage.custom\n", encoding="utf-8")
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key != TEST_ORCHESTRATION_CHILD_ENV
+    }
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTEST_ADDOPTS"] = "--junitxml=env_report.xml"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            ".",
+            "--cov=.",
+            f"--cov-config={custom_rc.name}",
+            "--cov-report=",
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / ".coverage.custom").exists()
+    document = ElementTree.parse(tmp_path / "env_report.xml").getroot()
+    assert int(document.get("tests", "0")) == 2

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -37,6 +38,40 @@ _VALUE_TAKING_SHORT_OPTIONS = frozenset("cnoprW")
 
 def invocation_args(config: SupportsInvocationParams) -> tuple[str, ...]:
     return tuple(str(arg) for arg in config.invocation_params.args)
+
+
+def effective_invocation_args(config: SupportsInvocationParams) -> tuple[str, ...]:
+    """Combine ini addopts, PYTEST_ADDOPTS, and CLI args in pytest's precedence order."""
+    ini_addopts = _ini_addopts(config)
+    env_addopts = _env_addopts()
+    return (*ini_addopts, *env_addopts, *invocation_args(config))
+
+
+def _ini_addopts(config: SupportsInvocationParams) -> tuple[str, ...]:
+    getini = getattr(config, "getini", None)
+    if not callable(getini):
+        return ()
+    try:
+        raw = getini("addopts")
+    except (KeyError, ValueError):
+        return ()
+    if isinstance(raw, str):
+        return _safe_shlex_split(raw)
+    if isinstance(raw, Sequence):
+        return tuple(str(token) for token in raw)
+    return ()
+
+
+def _env_addopts() -> tuple[str, ...]:
+    raw = os.environ.get("PYTEST_ADDOPTS", "")
+    return _safe_shlex_split(raw) if raw else ()
+
+
+def _safe_shlex_split(text: str) -> tuple[str, ...]:
+    try:
+        return tuple(shlex.split(text))
+    except ValueError:
+        return ()
 
 
 def has_custom_selection(invocation_args_value: tuple[str, ...]) -> bool:

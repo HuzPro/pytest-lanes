@@ -12,6 +12,10 @@ COVERAGE_DATA_ENV = "COVERAGE_FILE"
 
 _COV_FLAG = "--cov"
 _COV_REPORT_FLAG = "--cov-report"
+_COV_CONFIG_FLAG = "--cov-config"
+_COV_APPEND_FLAG = "--cov-append"
+_COV_FAIL_UNDER_FLAG = "--cov-fail-under"
+_NO_COV_FLAG = "--no-cov"
 _VALUE_SEPARATOR = "="
 _OPTION_SEPARATOR = "-"
 # ``coverage combine`` discovers parallel data files by this prefix.
@@ -22,6 +26,8 @@ _OUTPUT_DIRECTORY_FLAG = "-d"
 
 
 def is_coverage_requested(args: tuple[str, ...]) -> bool:
+    if _NO_COV_FLAG in args:
+        return False
     return any(_is_coverage_option(arg) for arg in args)
 
 
@@ -33,14 +39,28 @@ def lane_coverage_env(lane_name: str, data_dir: Path) -> tuple[tuple[str, str], 
 
 def args_without_coverage_reports(args: tuple[str, ...]) -> tuple[str, ...]:
     """The child argv with every report request removed, measurement intact."""
-    dropped = {
-        index for request in _report_requests(args) for index in request.token_indices
-    }
-    return tuple(arg for index, arg in enumerate(args) if index not in dropped)
+    return _strip_option_requests(args, _COV_REPORT_FLAG)
+
+
+def args_without_coverage_fail_under(args: tuple[str, ...]) -> tuple[str, ...]:
+    """The child argv with ``--cov-fail-under`` removed so partial lanes do not fail."""
+    return _strip_option_requests(args, _COV_FAIL_UNDER_FLAG)
 
 
 def requested_coverage_reports(args: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(request.value for request in _report_requests(args))
+    return tuple(request.value for request in _option_requests(args, _COV_REPORT_FLAG))
+
+
+def coverage_config_path(args: tuple[str, ...]) -> str | None:
+    return _last_option_value(args, _COV_CONFIG_FLAG)
+
+
+def is_coverage_append_requested(args: tuple[str, ...]) -> bool:
+    return _COV_APPEND_FLAG in args
+
+
+def coverage_fail_under(args: tuple[str, ...]) -> str | None:
+    return _last_option_value(args, _COV_FAIL_UNDER_FLAG)
 
 
 def coverage_report_command(report: str) -> tuple[str, ...] | None:
@@ -78,31 +98,54 @@ _REPORT_KINDS: Mapping[str, _ReportKind] = {
 
 
 @dataclass(frozen=True)
-class _ReportRequest:
-    """One ``--cov-report`` occurrence: what it asks for, and where it sits."""
+class _OptionRequest:
+    """One option occurrence: what value it carries, and which argv indices it spans."""
 
     token_indices: tuple[int, ...]
     value: str
 
 
-def _report_requests(args: tuple[str, ...]) -> tuple[_ReportRequest, ...]:
-    """Locate every report request, in the order the user wrote them."""
-    joined_prefix = f"{_COV_REPORT_FLAG}{_VALUE_SEPARATOR}"
-    requests: list[_ReportRequest] = []
+def _strip_option_requests(args: tuple[str, ...], flag: str) -> tuple[str, ...]:
+    dropped = {
+        index
+        for request in _option_requests(args, flag)
+        for index in request.token_indices
+    }
+    return tuple(arg for index, arg in enumerate(args) if index not in dropped)
+
+
+def _last_option_value(args: tuple[str, ...], flag: str) -> str | None:
+    requests = _option_requests(args, flag)
+    if not requests:
+        return None
+    value = requests[-1].value.strip()
+    return value or None
+
+
+def _option_requests(args: tuple[str, ...], flag: str) -> tuple[_OptionRequest, ...]:
+    """Locate every occurrence of ``flag``, in the order the user wrote them."""
+    joined_prefix = f"{flag}{_VALUE_SEPARATOR}"
+    requests: list[_OptionRequest] = []
+    skip_next = False
     for index, arg in enumerate(args):
-        if arg == _COV_REPORT_FLAG:
-            requests.append(_separate_token_request(args, index))
+        if skip_next:
+            skip_next = False
+            continue
+        if arg == flag:
+            request = _separate_token_request(args, index)
+            requests.append(request)
+            skip_next = len(request.token_indices) > 1
         elif arg.startswith(joined_prefix):
-            requests.append(_ReportRequest((index,), arg[len(joined_prefix) :]))
+            requests.append(_OptionRequest((index,), arg[len(joined_prefix) :]))
     return tuple(requests)
 
 
-def _separate_token_request(args: tuple[str, ...], flag_index: int) -> _ReportRequest:
+def _separate_token_request(args: tuple[str, ...], flag_index: int) -> _OptionRequest:
     """Claim the following token as the value, the way argparse would."""
     value_index = flag_index + 1
     if value_index >= len(args):
-        return _ReportRequest((flag_index,), "")
-    return _ReportRequest((flag_index, value_index), args[value_index])
+        return _OptionRequest((flag_index,), "")
+    return _OptionRequest((flag_index, value_index), args[value_index])
 
 
 def _is_coverage_option(arg: str) -> bool:

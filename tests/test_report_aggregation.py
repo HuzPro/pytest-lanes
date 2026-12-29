@@ -120,3 +120,96 @@ def test_combined_coverage_reports_skip_unreadable_sources_like_pytest_cov(
     assert combine[0] == "combine"
     assert len(reports) == 3
     assert all("--ignore-errors" in report for report in reports)
+
+
+def test_bare_cov_flag_defaults_to_terminal_report(tmp_path: Path) -> None:
+    commands = _commands("-q", "--cov=pkg")
+
+    _, plan = prepare_lane_reports(commands, staging_dir=tmp_path)
+
+    assert plan.coverage_requested is True
+    assert plan.coverage_reports == ("term",)
+
+
+def test_effective_args_from_addopts_stage_junit_and_coverage(tmp_path: Path) -> None:
+    commands = _commands("-q", "io_tests")
+
+    prepared, plan = prepare_lane_reports(
+        commands,
+        staging_dir=tmp_path,
+        effective_args=("--cov=pkg", "--junitxml=out.xml"),
+    )
+
+    assert plan.junit_target == "out.xml"
+    assert plan.coverage_requested is True
+    assert plan.coverage_reports == ("term",)
+    for command in prepared:
+        assert any(arg.startswith("--junitxml=") for arg in command.args)
+        assert "--cov-report=" in command.args
+        assert "COVERAGE_FILE" in dict(command.env_set)
+
+
+def test_cov_fail_under_is_stripped_from_children_and_enforced_in_parent(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from pytest_lanes import report_aggregation
+
+    commands = _commands(
+        "-q",
+        "--cov=pkg",
+        "--cov-config=custom.ini",
+        "--cov-append",
+        "--cov-fail-under=85",
+    )
+
+    prepared, plan = prepare_lane_reports(commands, staging_dir=tmp_path)
+
+    assert plan.coverage_config == "custom.ini"
+    assert plan.coverage_append is True
+    assert plan.coverage_fail_under == "85"
+    for command in prepared:
+        assert all("--cov-fail-under" not in arg for arg in command.args)
+        assert "--cov-config=custom.ini" in command.args
+
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        report_aggregation,
+        "_run_coverage",
+        lambda arguments: calls.append(arguments) or (arguments[0] == "combine"),
+    )
+
+    exit_code = report_aggregation.aggregate_lane_reports(plan, ["io", "other"])
+
+    assert exit_code != 0
+    combine, report = calls
+    assert combine == ("combine", "--append", "--rcfile=custom.ini", str(tmp_path))
+    assert report == (
+        "report",
+        "--ignore-errors",
+        "--rcfile=custom.ini",
+        "--fail-under=85",
+    )
+
+
+def test_cov_fail_under_still_enforced_when_reports_are_suppressed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from pytest_lanes import report_aggregation
+
+    commands = _commands("--cov=pkg", "--cov-report=", "--cov-fail-under=90")
+    _, plan = prepare_lane_reports(commands, staging_dir=tmp_path)
+
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        report_aggregation,
+        "_run_coverage",
+        lambda arguments: calls.append(arguments) or True,
+    )
+
+    exit_code = report_aggregation.aggregate_lane_reports(plan, ["io", "other"])
+
+    assert exit_code == 0
+    assert calls == [
+        ("combine", str(tmp_path)),
+        ("report", "--ignore-errors", "--fail-under=90"),
+    ]

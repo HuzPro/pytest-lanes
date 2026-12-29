@@ -6,8 +6,12 @@ from pathlib import Path
 
 from pytest_lanes.coverage_support import (
     COVERAGE_DATA_ENV,
+    args_without_coverage_fail_under,
     args_without_coverage_reports,
+    coverage_config_path,
+    coverage_fail_under,
     coverage_report_command,
+    is_coverage_append_requested,
     is_coverage_requested,
     lane_coverage_env,
     requested_coverage_reports,
@@ -154,3 +158,27 @@ def test_an_unrecognized_report_spec_maps_to_no_command_at_all() -> None:
 def test_a_recognized_report_with_an_unmodellable_modifier_maps_to_no_command() -> None:
     """Guessing at a modifier would report something other than was asked."""
     assert coverage_report_command("term-missing:skip-covered") is None
+
+
+def test_no_cov_flag_disables_coverage_detection() -> None:
+    assert is_coverage_requested(("--cov=pkg", "--no-cov")) is False
+
+
+def test_coverage_config_path_reads_last_value_in_both_spellings() -> None:
+    assert coverage_config_path(("--cov=pkg",)) is None
+    assert coverage_config_path(("--cov-config=a.ini",)) == "a.ini"
+    assert (
+        coverage_config_path(("--cov-config=a.ini", "--cov-config", "b.ini")) == "b.ini"
+    )
+
+
+def test_coverage_append_detection() -> None:
+    assert is_coverage_append_requested(("--cov=pkg",)) is False
+    assert is_coverage_append_requested(("--cov=pkg", "--cov-append")) is True
+
+
+def test_coverage_fail_under_extraction_and_stripping() -> None:
+    args = ("-q", "--cov=pkg", "--cov-fail-under=80", "--cov-fail-under", "90.5")
+
+    assert coverage_fail_under(args) == "90.5"
+    assert args_without_coverage_fail_under(args) == ("-q", "--cov=pkg")
