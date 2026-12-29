@@ -315,7 +315,7 @@ def test_a_sharded_lane_with_an_unreported_shard_keeps_its_previous_record(
     reporter.mark_started("db~2of2")
     reporter._lanes["db~1of2"].duration = 3.0
     reporter._lanes["db~2of2"].duration = 3.0
-    (tmp_path / "db~1of2.json").write_text(
+    (tmp_path / "db_1of2.json").write_text(
         '{"total": 3.0, "files": {"tests/db/test_a.py": 2.0}}', encoding="utf-8"
     )
     store = InMemoryDurationStore()
@@ -371,3 +371,21 @@ def test_lanes_that_ignore_terminate_share_one_grace_period_and_are_reaped(
     assert second.wait_timeouts[0] == 0.0
     assert all(process.killed for process in processes)
     assert all(len(process.wait_timeouts) == 2 for process in processes)
+
+
+def test_duration_sidecar_filename_sanitizes_windows_unsafe_lane_names(
+    tmp_path: Path,
+) -> None:
+    reporter = LaneProgressReporter(clock=lambda: 0.0)
+    reporter.register_lanes(["db:pg"])
+    reporter.mark_started("db:pg")
+    reporter._lanes["db:pg"].duration = 4.0
+    (tmp_path / "db_pg.json").write_text(
+        '{"total": 4.0, "files": {"db/test_pg.py": 3.0}}', encoding="utf-8"
+    )
+    store = InMemoryDurationStore()
+
+    executor._record_run_durations(reporter, store, tmp_path)
+
+    records = store.recorded_lane_records()
+    assert dict(records["db:pg"].files) == {"db/test_pg.py": 3.0}

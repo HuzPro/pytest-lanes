@@ -25,6 +25,7 @@ from pytest_lanes.constants import (
     SHOW_LANE_OUTPUT_ENV,
     TEST_ORCHESTRATION_CHILD_ENV,
     env_flag_enabled,
+    lane_filename_token,
 )
 from pytest_lanes.durations import (
     DurationStore,
@@ -222,6 +223,10 @@ def _mark_unreported_lanes(
     return unreported
 
 
+def _duration_sidecar_path(durations_dir: Path, lane_name: str) -> Path:
+    return durations_dir / f"{lane_filename_token(lane_name)}.json"
+
+
 def _record_run_durations(
     reporter: LaneProgressReporter,
     store: DurationStore,
@@ -242,7 +247,9 @@ def _record_run_durations(
             continue
         if result["duration"] <= 0:
             continue
-        measured = lane_record_from_file(durations_dir / f"{result['name']}.json")
+        measured = lane_record_from_file(
+            _duration_sidecar_path(durations_dir, result["name"])
+        )
         parent = parents.get(result["name"])
         if parent is not None:
             shard_measurements.setdefault(parent, []).append(measured)
@@ -345,7 +352,9 @@ def _spawn_lane_subprocess(
 ) -> subprocess.Popen[str]:
     env = os.environ.copy()
     env[TEST_ORCHESTRATION_CHILD_ENV] = ENV_ENABLED
-    env[CHILD_DURATIONS_OUT_ENV] = str(durations_dir / f"{command.name}.json")
+    env[CHILD_DURATIONS_OUT_ENV] = str(
+        _duration_sidecar_path(durations_dir, command.name)
+    )
     for key, value in command.env_set:
         env[key] = value
     return subprocess.Popen(

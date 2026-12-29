@@ -170,3 +170,14 @@ def test_nothing_configured_resolves_to_none_and_stays_dormant(
     )
 
     assert resolved is None
+
+
+def test_adhoc_definition_normalizes_windows_backslashes_and_leading_dot_slash() -> (
+    None
+):
+    config = lane_config_from_definitions((r"db=.\tests\integration,./tests/api",))
+    db = config.lane_by_name("db")
+
+    assert db is not None
+    assert db.classifier_path_prefixes == ("tests/integration", "tests/api")
+    assert db.subprocess_paths == ("tests/integration", "tests/api")

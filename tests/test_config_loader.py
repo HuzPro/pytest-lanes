@@ -455,3 +455,66 @@ marker = unit
 
     with pytest.raises(LaneConfigError, match="max_workers"):
         load_lane_config(ini)
+
+
+def test_loader_preserves_percent_signs_without_ini_interpolation(
+    tmp_path: Path,
+) -> None:
+    ini = _write_ini(
+        tmp_path,
+        """
+[pytest]
+log_format = %(asctime)s %(message)s
+markers =
+\tunit: 100% pure unit tests
+
+[pytest-lanes]
+lanes = db
+
+[pytest-lanes:db]
+marker = unit
+subprocess_env_set = DATABASE_URL=postgres://u:p%40ss@host/db
+""",
+    )
+
+    config = load_lane_config(ini)
+    db = config.lane_by_name("db")
+
+    assert db is not None
+    assert db.subprocess_env_set == (("DATABASE_URL", "postgres://u:p%40ss@host/db"),)
+
+
+@pytest.mark.parametrize(
+    ("lanes_line", "std_line", "full_line", "field_match"),
+    [
+        ("other other", "other", "", "lanes"),
+        ("other", "other other", "", "subprocess_order_standard"),
+        ("other", "other", "other other", "subprocess_order_full"),
+    ],
+)
+def test_loader_rejects_duplicate_lane_names(
+    tmp_path: Path,
+    lanes_line: str,
+    std_line: str,
+    full_line: str,
+    field_match: str,
+) -> None:
+    ini = _write_ini(
+        tmp_path,
+        f"""
+[pytest]
+markers =
+\tunit: unit tests
+
+[pytest-lanes]
+lanes = {lanes_line}
+subprocess_order_standard = {std_line}
+subprocess_order_full = {full_line}
+
+[pytest-lanes:other]
+marker = unit
+""",
+    )
+
+    with pytest.raises(LaneConfigError, match=f"{field_match}.*duplicate"):
+        load_lane_config(ini)

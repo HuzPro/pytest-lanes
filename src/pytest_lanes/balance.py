@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import heapq
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pytest_lanes.durations import LaneRecord, total_seconds
-from pytest_lanes.ini_template import fallback_section, index_block, markers_block
+from pytest_lanes.ini_template import (
+    fallback_section,
+    index_block,
+    marker_safe_name,
+    markers_block,
+)
 
 _MINIMUM_FILES_TO_BALANCE = 2
 OVERSIZED_DIRECTORY_RATIO = 1.3
 REST_LANE_NAME = "rest"
-_DEFAULT_LANE_NAME = "lane"
 _MARKER_ORIGIN = "balanced by pytest-lanes"
 _REST_NOTES = (
     "# claims every test the lanes above do not - tests added since the",
@@ -248,17 +251,7 @@ def _lane_name(files: tuple[tuple[str, float], ...]) -> str:
         _files_by_directory(files),
         key=lambda entry: (-total_seconds(entry[1]), entry[0]),
     )
-    return _marker_safe(_basename(heaviest_directory))
-
-
-def _marker_safe(basename: str) -> str:
-    """Turn a directory name into something usable as a pytest marker."""
-    token = re.sub(r"[^a-zA-Z0-9_]+", "_", basename).strip("_")
-    if not token:
-        return _DEFAULT_LANE_NAME
-    if token[0].isdigit():
-        return f"{_DEFAULT_LANE_NAME}_{token}"
-    return token
+    return marker_safe_name(_basename(heaviest_directory))
 
 
 def _files_by_directory(

@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-try:  # pragma: no cover - selected by interpreter version, not by the suite
+if sys.version_info >= (3, 11):
     import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 has no tomllib
-    import tomli as tomllib  # type: ignore[no-redef]
+else:  # pragma: no cover - Python 3.10 has no tomllib
+    import tomli as tomllib
 
 from pytest_lanes.config import (
     DEFAULT_SHARD_MIN_SAVING_SECONDS,
@@ -21,6 +22,7 @@ from pytest_lanes.config import (
     validate_ignore_other_lanes_uniqueness,
     validate_positive_lane_numprocesses,
     validate_subprocess_order_names,
+    validate_unique_lane_names,
 )
 
 TOOL_TABLE_PATH = "tool.pytest-lanes"
@@ -88,6 +90,7 @@ def _lane_config_from(
         raise LaneConfigError(
             f"[{TOOL_TABLE_PATH}].lanes must declare at least one lane."
         )
+    validate_unique_lane_names(lane_names, f"[{TOOL_TABLE_PATH}].lanes")
 
     lane_tables = _lane_tables(lanes_table)
     _reject_undeclared_lane_tables(lane_tables, lane_names)

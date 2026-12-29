@@ -159,7 +159,7 @@ def test_shard_results_merge_back_into_the_parent_lane_record(tmp_path: Path) ->
         reporter.mark_finished(name, exit_code=0)
     for lane in reporter._lanes.values():
         lane.duration = 10.0
-    (tmp_path / "postgres~1of2.json").write_text(
+    (tmp_path / "postgres_1of2.json").write_text(
         json.dumps(
             {
                 "startup": 2.0,
@@ -170,7 +170,7 @@ def test_shard_results_merge_back_into_the_parent_lane_record(tmp_path: Path) ->
         ),
         encoding="utf-8",
     )
-    (tmp_path / "postgres~2of2.json").write_text(
+    (tmp_path / "postgres_2of2.json").write_text(
         json.dumps(
             {
                 "startup": 2.5,
@@ -251,3 +251,71 @@ def test_bounded_pool_queues_lanes_longest_first_onto_freed_slots() -> None:
 
 def test_no_lanes_means_zero_makespan() -> None:
     assert simulate_makespan([], max_workers=4) == 0.0
+
+
+def test_persisted_cut_with_zero_duration_files_does_not_divide_by_zero() -> None:
+    records = {
+        "postgres": LaneRecord(
+            total=30.0,
+            startup=2.0,
+            collect=1.0,
+            files=(("db/test_a.py", 0.0), ("db/test_b.py", 0.0)),
+        ),
+        "other": LaneRecord(total=4.0),
+    }
+
+    plan = plan_shards(
+        mode="standard",
+        passthrough_args=(),
+        lane_config=_divisible_config(shard_min_saving=0.0),
+        records=records,
+        max_workers=4,
+        file_exists=lambda path: True,
+        persisted_plan=("postgres", ("db/test_a.py",)),
+    )
+
+    assert plan.commands
+
+
+def test_shard_two_reproduce_line_includes_lane_and_other_lane_ignores() -> None:
+    config = LaneConfig(
+        lanes=(
+            LaneSpec(
+                name="postgres",
+                marker="postgres_integration",
+                classifier_path_prefixes=("db/",),
+                subprocess_paths=("db",),
+                subprocess_ignore=("db/test_slow.py",),
+                subprocess_ignore_other_lanes=True,
+                divisible=True,
+            ),
+            LaneSpec(
+                name="api",
+                marker="unit",
+                classifier_path_prefixes=("api/",),
+                subprocess_paths=("api",),
+            ),
+        ),
+        subprocess_order_standard=("postgres", "api"),
+        shard_min_saving=5.0,
+    )
+    records = {
+        "postgres": _RECORDS["postgres"],
+        "api": LaneRecord(total=4.0),
+    }
+
+    plan = plan_shards(
+        mode="standard",
+        passthrough_args=(),
+        lane_config=config,
+        records=records,
+        max_workers=4,
+        file_exists=lambda path: True,
+    )
+
+    reproduce_by_shard = dict(plan.reproduce_lines)
+    shard_two_cmd = reproduce_by_shard["postgres~2of2"][1]
+    assert "--ignore=db/test_a.py" in shard_two_cmd
+    assert "--ignore=db/test_b.py" in shard_two_cmd
+    assert "--ignore=db/test_slow.py" in shard_two_cmd
+    assert "--ignore=api" in shard_two_cmd

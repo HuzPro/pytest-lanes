@@ -9,6 +9,7 @@ import pytest
 
 from pytest_lanes.config import LaneConfig, LaneSpec
 from pytest_lanes.config_discovery import discover_lane_config
+from pytest_lanes.lanes import normalize_relative_path
 from pytest_lanes.layout import (
     has_root_level_test_files,
     test_bearing_subdirectories,
@@ -22,6 +23,7 @@ def resolve_lane_config_or_none(
     cli_definitions: tuple[str, ...],
     lanes_auto: bool,
     rootpath: Path,
+    inipath: Path | None = None,
 ) -> LaneConfig | None:
     """Resolve the active lane config: CLI definitions > auto partition > files."""
     if cli_definitions:
@@ -30,7 +32,7 @@ def resolve_lane_config_or_none(
         auto_config = auto_lane_config_or_none(rootpath)
         if auto_config is not None:
             return auto_config
-    return discover_lane_config(rootpath)
+    return discover_lane_config(rootpath, inipath=inipath)
 
 
 def lane_config_from_definitions(definitions: Sequence[str]) -> LaneConfig:
@@ -48,7 +50,11 @@ def lane_config_from_definitions(definitions: Sequence[str]) -> LaneConfig:
 def _parse_definition(definition: str) -> LaneSpec:
     name, separator, paths_text = definition.partition("=")
     name = name.strip()
-    paths = tuple(path.strip() for path in paths_text.split(",") if path.strip())
+    paths = tuple(
+        normalized
+        for path in paths_text.split(",")
+        if (normalized := normalize_relative_path(path))
+    )
     if not separator or not name or not paths:
         raise pytest.UsageError(
             f"--lane-def '{definition}' must be in name=path[,path...] form."
@@ -70,7 +76,7 @@ def auto_lane_config_or_none(rootpath: Path) -> LaneConfig | None:
     if len(lane_dir_names) < MINIMUM_USEFUL_PARTITION:
         return None
 
-    fallback = _fallback_lane(name=_unclaimed_name(lane_dir_names))
+    fallback = _fallback_lane(name=unclaimed_fallback_name(lane_dir_names))
     lane_specs = [
         LaneSpec(
             name=name,
@@ -89,7 +95,8 @@ def auto_lane_config_or_none(rootpath: Path) -> LaneConfig | None:
     return LaneConfig(lanes=tuple(lane_specs), subprocess_order_standard=tuple(order))
 
 
-def _unclaimed_name(taken_names: Sequence[str]) -> str:
+def unclaimed_fallback_name(taken_names: Sequence[str]) -> str:
+    """Return a fallback lane name that does not collide with ``taken_names``."""
     name = FALLBACK_LANE_NAME
     while name in taken_names:
         name = f"{name}_files"

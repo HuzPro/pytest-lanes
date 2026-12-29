@@ -773,3 +773,61 @@ def test_cov_config_and_pytest_addopts_are_forwarded_and_staged(
     assert (tmp_path / ".coverage.custom").exists()
     document = ElementTree.parse(tmp_path / "env_report.xml").getroot()
     assert int(document.get("tests", "0")) == 2
+
+
+def test_explicit_dash_c_custom_ini_drives_lane_orchestration(
+    tmp_path: Path,
+) -> None:
+    _write_test_directories(tmp_path)
+    custom = tmp_path / "custom_lanes.ini"
+    custom.write_text(_PROJECT_INI.format(extra_index_lines=""), encoding="utf-8")
+
+    result = _run_pytest_in(tmp_path, extra_args=("-c", str(custom)))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lane Test Summary" in result.stdout
+    assert "io" in result.stdout
+    assert "other" in result.stdout
+
+
+def test_adhoc_lane_children_ignore_on_disk_ini_lane_config(tmp_path: Path) -> None:
+    ini = (
+        "[pytest]\n"
+        "markers =\n"
+        "\tini_only: marker from on-disk config\n"
+        "\n"
+        "[pytest-lanes]\n"
+        "lanes = disk_lane\n"
+        "subprocess_order_standard = disk_lane\n"
+        "\n"
+        "[pytest-lanes:disk_lane]\n"
+        "marker = ini_only\n"
+        "classifier_fallback = true\n"
+        "subprocess_env_set = LEAKED_FROM_DISK_INI=yes\n"
+    )
+    (tmp_path / "pytest.ini").write_text(ini, encoding="utf-8")
+    io_dir = tmp_path / "io_tests"
+    io_dir.mkdir()
+    (io_dir / "test_io.py").write_text(
+        "import os\n"
+        "def test_no_disk_config(request):\n"
+        "    assert os.environ.get('LEAKED_FROM_DISK_INI') is None\n"
+        "    assert request.node.get_closest_marker('ini_only') is None\n",
+        encoding="utf-8",
+    )
+    unit_dir = tmp_path / "unit_tests"
+    unit_dir.mkdir()
+    (unit_dir / "test_unit.py").write_text(
+        "import os\n"
+        "def test_no_disk_config_unit(request):\n"
+        "    assert os.environ.get('LEAKED_FROM_DISK_INI') is None\n"
+        "    assert request.node.get_closest_marker('ini_only') is None\n",
+        encoding="utf-8",
+    )
+
+    result = _run_pytest_in(tmp_path, extra_args=("--lanes-auto",))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lane Test Summary" in result.stdout
+    assert "io_tests" in result.stdout
+    assert "unit_tests" in result.stdout

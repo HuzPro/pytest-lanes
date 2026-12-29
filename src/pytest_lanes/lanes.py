@@ -102,8 +102,19 @@ def _class_base_name_assignment(
     return None
 
 
+def normalize_relative_path(path: str) -> str:
+    """Normalize a relative path to POSIX separators without a leading ``./``."""
+    normalized = path.strip().replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized
+
+
 def _path_rule_assignment(spec: LaneSpec, relative_path: str) -> LaneAssignment | None:
-    if relative_path in spec.classifier_paths:
+    if any(
+        normalize_relative_path(candidate) == relative_path
+        for candidate in spec.classifier_paths
+    ):
         return LaneAssignment(
             lane=spec, rule_kind="classifier_paths", matched_value=relative_path
         )
@@ -118,8 +129,10 @@ def _path_rule_assignment(spec: LaneSpec, relative_path: str) -> LaneAssignment 
         )
 
     for prefix in spec.classifier_path_prefixes:
-        normalized = prefix.rstrip("/")
-        if relative_path == normalized or relative_path.startswith(normalized + "/"):
+        normalized = normalize_relative_path(prefix).rstrip("/")
+        if normalized and (
+            relative_path == normalized or relative_path.startswith(normalized + "/")
+        ):
             return LaneAssignment(
                 lane=spec, rule_kind="classifier_path_prefixes", matched_value=prefix
             )
@@ -186,8 +199,12 @@ def other_lane_ignores(excluded_spec: LaneSpec, lane_config: LaneConfig) -> list
         if spec.name != excluded_spec.name
         for path in (
             *spec.subprocess_paths,
-            *spec.classifier_paths,
-            *(prefix.rstrip("/") for prefix in spec.classifier_path_prefixes),
+            *(normalize_relative_path(p) for p in spec.classifier_paths),
+            *(
+                normalize_relative_path(prefix).rstrip("/")
+                for prefix in spec.classifier_path_prefixes
+            ),
         )
+        if path
     ]
     return list(dict.fromkeys(paths))

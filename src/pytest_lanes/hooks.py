@@ -5,15 +5,18 @@ from __future__ import annotations
 import importlib.util
 import os
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from pytest_lanes.adhoc import resolve_lane_config_or_none
+from pytest_lanes.adhoc import auto_lane_config_or_none, resolve_lane_config_or_none
 from pytest_lanes.config import LaneConfig
 from pytest_lanes.config_discovery import DISCOVERY_ORDER
 from pytest_lanes.constants import (
+    ADHOC_CHILD_ENV,
     CHILD_DURATIONS_OUT_ENV,
+    ENV_ENABLED,
     STAGE_COVERAGE_ENV,
     XDIST_WORKER_ENV,
     env_flag_enabled,
@@ -74,11 +77,29 @@ def _rootpath_of(config: pytest.Config) -> Path:
     return Path(str(config.rootpath))
 
 
+def _explicit_inipath_of(config: pytest.Config) -> Path | None:
+    if not config.getoption("inifilename", default=None):
+        return None
+    inipath = getattr(config, "inipath", None)
+    return Path(str(inipath)) if inipath is not None else None
+
+
+def _is_adhoc_invocation(config: pytest.Config, rootpath: Path) -> bool:
+    if config.getoption("--lane-def"):
+        return True
+    if config.getoption("--lanes-auto"):
+        return auto_lane_config_or_none(rootpath) is not None
+    return False
+
+
 def _load_lane_config_for(config: pytest.Config) -> LaneConfig | None:
+    if is_lane_child() and env_flag_enabled(ADHOC_CHILD_ENV):
+        return None
     return resolve_lane_config_or_none(
         cli_definitions=tuple(config.getoption("--lane-def") or ()),
         lanes_auto=bool(config.getoption("--lanes-auto")),
         rootpath=_rootpath_of(config),
+        inipath=_explicit_inipath_of(config),
     )
 
 
@@ -229,8 +250,18 @@ def pytest_cmdline_main(config: pytest.Config) -> int | None:
     if plan.sharded_lane and plan_path is not None:
         persist_first_shard(plan_path, plan.sharded_lane, plan.first_shard_files)
 
+    commands = list(plan.commands)
+    if _is_adhoc_invocation(config, rootpath):
+        commands = [
+            replace(
+                command,
+                env_set=(*command.env_set, (ADHOC_CHILD_ENV, ENV_ENABLED)),
+            )
+            for command in commands
+        ]
+
     return run_lane_commands(
-        list(plan.commands),
+        commands,
         max_workers=max_workers,
         duration_store=duration_store,
         shard_parents=dict(plan.shard_parents) or None,
@@ -245,7 +276,6 @@ def _print_suggestion(rootpath: Path) -> int:
     from pytest_lanes.balance import balanced_partition, format_balanced_suggestion
     from pytest_lanes.suggest import (
         format_lane_suggestion,
-        format_split_advice,
         scan_project,
     )
 
@@ -258,9 +288,6 @@ def _print_suggestion(rootpath: Path) -> int:
         return 0
 
     print(format_lane_suggestion(scan_project(rootpath)))
-    advice = format_split_advice(records)
-    if advice:
-        print(f"\n{advice}")
     print(
         "\nTip: run once with a lane config (--lanes-auto or the block "
         "above) so per-file durations are recorded; --lanes-suggest then "
