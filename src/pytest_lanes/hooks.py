@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -314,7 +315,9 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     if _child_recorder is not None:
-        _child_recorder.add_report_duration(report.nodeid, report.duration)
+        _child_recorder.add_report_duration(
+            report.nodeid, report.duration, when=report.when
+        )
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
@@ -364,21 +367,23 @@ def pytest_runtestloop(session: pytest.Session) -> bool | None:
     return None
 
 
-def pytest_runtest_setup(item: pytest.Item) -> None:
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_setup(item: pytest.Item) -> Iterator[None]:
+    env_overrides = _env_overrides_for_item(item)
+    if env_overrides:
+        saved: dict[str, str | None] = {}
+        for key, value in env_overrides:
+            saved[key] = os.environ.get(key)
+            os.environ[key] = value
+        setattr(item, ENV_OVERRIDE_ATTR, saved)
+
+    yield
+
     if _child_recorder is not None:
         _child_recorder.mark_test_started()
 
-    env_overrides = _env_overrides_for_item(item)
-    if not env_overrides:
-        return
 
-    saved: dict[str, str | None] = {}
-    for key, value in env_overrides:
-        saved[key] = os.environ.get(key)
-        os.environ[key] = value
-    setattr(item, ENV_OVERRIDE_ATTR, saved)
-
-
+@pytest.hookimpl(trylast=True)
 def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> None:
     saved = getattr(item, ENV_OVERRIDE_ATTR, None)
     if saved is None:

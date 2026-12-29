@@ -535,3 +535,73 @@ def test_brackets_in_parametrized_failure_and_live_output_do_not_crash_rich(
     assert "MarkupError" not in result.stdout + result.stderr
     assert "test_route[/users]" in result.stdout
     assert "test_route[[b]]" in result.stdout
+
+
+def test_session_fixture_spinup_is_recorded_as_startup_not_first_file(
+    tmp_path: Path,
+) -> None:
+    _write_demo_project(tmp_path)
+    (tmp_path / "io_tests" / "conftest.py").write_text(
+        "import time, pytest\n"
+        "\n"
+        "@pytest.fixture(scope='session', autouse=True)\n"
+        "def slow_env():\n"
+        "    time.sleep(0.25)\n"
+        "    yield\n",
+        encoding="utf-8",
+    )
+
+    result = _run_pytest_in(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    durations_file = (
+        tmp_path / ".pytest_cache" / "v" / "pytest-lanes" / "lane_durations.json"
+    )
+    recorded = json.loads(durations_file.read_text(encoding="utf-8"))
+    assert recorded["io"]["startup"] >= 0.2
+    assert recorded["io"]["files"]["io_tests/test_io.py"] < 0.15
+
+
+def test_in_process_lane_keeps_subprocess_env_set_through_fixture_teardown(
+    tmp_path: Path,
+) -> None:
+    ini = (
+        "[pytest]\n"
+        "markers =\n"
+        "\tio: io tests\n"
+        "\n"
+        "[pytest-lanes]\n"
+        "lanes = io\n"
+        "subprocess_order_standard = io\n"
+        "\n"
+        "[pytest-lanes:io]\n"
+        "marker = io\n"
+        "classifier_path_prefixes = io_tests/\n"
+        "subprocess_paths = io_tests\n"
+        "subprocess_env_set = LANE_DB_MODE=isolated\n"
+    )
+    (tmp_path / "pytest.ini").write_text(ini, encoding="utf-8")
+    io_dir = tmp_path / "io_tests"
+    io_dir.mkdir()
+    (io_dir / "test_env.py").write_text(
+        "import os, pytest\n"
+        "from pathlib import Path\n"
+        "\n"
+        "@pytest.fixture\n"
+        "def env_lifecycle(tmp_path):\n"
+        "    log = Path(__file__).resolve().parent.parent / 'env_log.txt'\n"
+        "    setup_val = os.environ.get('LANE_DB_MODE')\n"
+        "    yield setup_val\n"
+        "    teardown_val = os.environ.get('LANE_DB_MODE')\n"
+        "    log.write_text(f'{setup_val}|{teardown_val}', encoding='utf-8')\n"
+        "\n"
+        "def test_sees_env(env_lifecycle):\n"
+        "    assert env_lifecycle == 'isolated'\n"
+        "    assert os.environ.get('LANE_DB_MODE') == 'isolated'\n",
+        encoding="utf-8",
+    )
+
+    result = _run_pytest_in(tmp_path, extra_args=("--lane=io",))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "env_log.txt").read_text(encoding="utf-8") == "isolated|isolated"
